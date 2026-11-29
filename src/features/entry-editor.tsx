@@ -188,6 +188,17 @@ export function EntryEditor({
                 </label>
               </div>
               <label>
+                本番单集平均片长（秒）
+                <Input
+                  name="average_duration_seconds"
+                  type="number"
+                  min="1"
+                  max="2147483647"
+                  defaultValue={entry?.average_duration_seconds ?? ""}
+                  placeholder="有明确资料时填写，例如 23 分 40 秒填 1420"
+                />
+              </label>
+              <label>
                 维基标签
                 <Input
                   name="meta_tags"

@@ -1,20 +1,16 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BarChart, Bar, ResponsiveContainer, XAxis, YAxis, CartesianGrid, Tooltip } from "recharts";
-import { Clock3, Clapperboard, Film, SlidersHorizontal } from "lucide-react";
+import { Clock3, Clapperboard, Film } from "lucide-react";
 import { request, message } from "@/lib/client";
-import { AppError } from "@/lib/domain/library";
-import { durationText, minutesPerEpisode, type DashboardData } from "@/lib/domain/dashboard";
-import { Modal } from "@/components/ui/dialog";
+import type { DashboardData } from "@/lib/domain/dashboard";
+import { DurationRanking, DurationTotal } from "./duration-ranking";
 
 export function Dashboard({ initial }: { initial: DashboardData }) {
   const [data, setData] = useState(initial),
     [mode, setMode] = useState<"platforms" | "genres">("platforms");
   const [expanded, setExpanded] = useState(false),
     [warning, setWarning] = useState("");
-  const [edit, setEdit] = useState<{ text: string; version: number | null } | null>(null);
-  const [saving, setSaving] = useState(false),
-    [editError, setEditError] = useState("");
   const reads = useRef(0);
   const refresh = useCallback(async () => {
     const seq = ++reads.current;
@@ -46,52 +42,12 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
       document.removeEventListener("visibilitychange", visible);
     };
   }, [refresh]);
-  async function save(ev: FormEvent) {
-    ev.preventDefault();
-    if (!edit || saving) return;
-    setSaving(true);
-    setEditError("");
-    ++reads.current;
-    try {
-      const result = await request<Pick<DashboardData, "version" | "minutes">>(
-        "/api/dashboard",
-        "PATCH",
-        { minutes: minutesPerEpisode(edit.text), version: edit.version },
-      );
-      ++reads.current;
-      setData((old) => ({ ...old, ...result }));
-      setEdit(null);
-    } catch (e) {
-      setEditError(message(e));
-      if (e instanceof AppError && e.status === 409) {
-        const next = await refresh();
-        if (next) {
-          setEdit((prev) => prev && { ...prev, version: next.version });
-          setEditError("另一端已将时长设为 " + next.minutes + " 分钟。确认后可再次保存。");
-        }
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-  const { stats, minutes } = data;
+  const { stats, ranking } = data;
   const ranked = stats[mode];
   return (
     <section className="dashboard-page">
       <header className="dashboard-head">
-        <div>
-          <h1>统计看板</h1>
-        </div>
-        <button
-          className="btn neutral"
-          onClick={() => {
-            setEdit({ text: String(minutes), version: data.version });
-            setEditError("");
-          }}
-        >
-          <SlidersHorizontal size={16} />
-          单集时长
-        </button>
+        <h1>统计看板</h1>
       </header>
       {warning && (
         <div className="warn-line" role="alert">
@@ -107,8 +63,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
             <Clock3 size={17} />
             估算观看时长
           </span>
-          <strong>{durationText(stats.episodes, minutes)}</strong>
-          <small>按每集 {minutes} 分钟计算</small>
+          <DurationTotal rows={ranking} watched={stats.episodes} />
         </article>
         <article>
           <span>
@@ -129,6 +84,7 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
           </strong>
         </article>
       </div>
+      <DurationRanking rows={ranking} />
       <section className="dash-panel">
         <h2>观看状态</h2>
         <dl className="dash-states">
@@ -249,45 +205,6 @@ export function Dashboard({ initial }: { initial: DashboardData }) {
           )}
         </section>
       </div>
-      {edit && (
-        <Modal title="调整单集时长" onClose={() => setEdit(null)} busy={saving}>
-          <form onSubmit={save}>
-            <div className="modal-body fields">
-              <label>
-                每集分钟数
-                <input
-                  autoFocus
-                  type="number"
-                  required
-                  min="1"
-                  max="1440"
-                  step="1"
-                  value={edit.text}
-                  onChange={(ev) => setEdit({ ...edit, text: ev.target.value })}
-                />
-              </label>
-              {editError && (
-                <p role="alert" className="error">
-                  {editError}
-                </p>
-              )}
-            </div>
-            <div className="modal-foot">
-              <button
-                type="button"
-                disabled={saving}
-                className="btn neutral ml-auto"
-                onClick={() => setEdit(null)}
-              >
-                取消
-              </button>
-              <button className="btn primary" disabled={saving}>
-                {saving ? "保存中…" : "保存"}
-              </button>
-            </div>
-          </form>
-        </Modal>
-      )}
     </section>
   );
 }

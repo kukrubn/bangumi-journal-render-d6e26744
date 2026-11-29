@@ -1,6 +1,7 @@
 import { parseSubjectId, type SourceSubject } from "../domain/bangumi.ts";
 import { AppError, integer, optionalText, record, uuid } from "../domain/library.ts";
 import { minutesPerEpisode, summarize } from "../domain/dashboard.ts";
+import { rankDurations } from "../domain/duration.ts";
 import { scheduleFresh } from "../domain/schedule.ts";
 import type { collectEpisodes } from "../domain/schedule.ts";
 import { restore } from "./backup.ts";
@@ -10,6 +11,7 @@ import {
   changed,
   edit,
   importSource,
+  indexEpisodes,
   manual,
   progress,
   readShelf,
@@ -47,6 +49,7 @@ function dashboard(state: GuestState, method: string, p: Record<string, unknown>
   if (method === "GET")
     return {
       stats: summarize(state.tables.library_entries),
+      ranking: rankDurations(state.tables.library_entries, indexEpisodes(state)),
       minutes: settings?.minutes_per_episode ?? 24,
       version: settings?.version ?? null,
     };
@@ -140,7 +143,7 @@ export async function exportGuestFile(format: "json" | "csv" | "zip") {
   if (format === "json")
     return {
       name,
-      blob: new Blob([JSON.stringify({ schemaVersion: 1, exportedAt: stamp, tables }, null, 2)], {
+      blob: new Blob([JSON.stringify({ schemaVersion: 2, exportedAt: stamp, tables }, null, 2)], {
         type: "application/json;charset=utf-8",
       }),
     };

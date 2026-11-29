@@ -57,7 +57,7 @@ begin
        or not exists(select 1 from public.personal_tags where id=t) then raise exception '删除关联处理失败'; end if;
     perform set_config('request.jwt.claim.sub',outsider::text,true);
     perform set_config('request.jwt.claims',jsonb_build_object('sub',outsider,'role','authenticated')::text,true);
-    if public.library_journal_index() <> '{"notes":{},"links":{},"tags":[],"assignments":{},"episodes":{}}'::jsonb then
+    if public.library_journal_index() <> '{"notes":{},"links":{},"tags":[],"assignments":{},"episodes":{},"watch_events":[]}'::jsonb then
         raise exception '非所有者能读到手记';
     end if;
     begin

@@ -26,7 +26,7 @@ export async function CollectionPage({ view }: { view: "library" | "calendar" })
     if (e instanceof AppError && e.status === 403) redirect("/login?denied=1");
     return (
       <main className="service-error">
-        <h1>{view === "calendar" ? "放送周表" : "片单"}暂时无法打开</h1>
+        <h1>{view === "calendar" ? "追番日历" : "片单"}暂时无法打开</h1>
         <p>{e instanceof AppError ? e.message : "请检查网络后再试。"}</p>
         <a className="btn primary" href={"/" + view}>
           重新加载

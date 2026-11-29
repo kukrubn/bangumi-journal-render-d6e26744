@@ -9,6 +9,8 @@ import {
   type Metadata,
 } from "./library.ts";
 
+import { parseCatalogLength } from "./duration.ts";
+
 export type SubjectPreview = {
   id: number;
   title_cn: string | null;
@@ -116,6 +118,12 @@ export function normalizeSubject(raw: unknown, weekday?: number, today?: string)
     meta_tags: list(v.meta_tags, false),
     community_tags: list(v.tags, true),
     total_episodes: positive(v.eps),
+    average_duration_seconds: info
+      .filter((x) =>
+        /^(?:单集|單集|每集|平均每集)(?:平均)?(?:片长|片長|时长|時長)$/.test(String(x.key)) ||
+        (v.eps === 1 && ["片长", "片長"].includes(String(x.key))),
+      )
+      .map((x) => parseCatalogLength(x.value)).find((seconds) => seconds !== null) ?? null,
     premiere_date: p.date,
     end_date: end && (!p.date || end >= p.date) ? end : null,
     air_weekday: weekday ?? null,

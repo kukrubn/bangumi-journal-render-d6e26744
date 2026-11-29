@@ -44,6 +44,7 @@ export type Database = {
           meta_tags: string[];
           community_tags: string[];
           total_episodes: number | null;
+          average_duration_seconds: number | null;
           premiere_date: string | null;
           end_date: string | null;
           air_weekday: number | null;
@@ -74,6 +75,7 @@ export type Database = {
           episode_no: number | null;
           title: string | null;
           air_date: string | null;
+          duration_seconds: number | null;
           manually_edited: boolean;
           created_at: string;
           updated_at: string;
@@ -81,6 +83,17 @@ export type Database = {
         },
         "entry_id" | "sort_no",
         [Relation<"episode_schedule_owner_id_entry_id_fkey", "entry_id", "library_entries">]
+      >;
+      watch_events: Table<
+        {
+          owner_id: string;
+          id: string;
+          entry_id: string;
+          episode_number: number;
+          watched_at: string;
+        },
+        "id" | "entry_id" | "episode_number" | "watched_at",
+        [Relation<"watch_events_owner_id_entry_id_fkey", "entry_id", "library_entries">]
       >;
       notes: Table<
         {
@@ -169,6 +182,7 @@ export type Database = {
         Returns: Json;
       };
       attach_entry_tag: { Args: { p_entry_id: string; p_name: string }; Returns: string };
+      library_episode_index: { Args: Record<never, never>; Returns: Json };
       library_journal_index: { Args: Record<never, never>; Returns: Json };
       replace_episode_schedule: {
         Args: {
@@ -185,6 +199,7 @@ export type Database = {
         Args: { p_backoff_seconds?: number };
         Returns: { granted: boolean; retry_at: string }[];
       };
+      record_episode_watch: Database["public"]["Functions"]["increment_progress"];
       increment_progress: {
         Args: { p_entry_id: string; p_request_id: string };
         Returns: {

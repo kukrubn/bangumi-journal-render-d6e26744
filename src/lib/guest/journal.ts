@@ -97,9 +97,10 @@ export function replaceEpisodes(
         old.sort_no !== ep.sort_no ||
         old.episode_no !== ep.episode_no ||
         old.title !== ep.title ||
-        old.air_date !== ep.air_date
+        old.air_date !== ep.air_date ||
+        (ep.duration_seconds != null && old.duration_seconds !== ep.duration_seconds)
       ) {
-        Object.assign(old, values);
+        Object.assign(old, values, { duration_seconds: ep.duration_seconds ?? old.duration_seconds ?? null });
         changed(old);
       }
       state.tables.episode_schedule.push(old);
@@ -109,6 +110,7 @@ export function replaceEpisodes(
         ...values,
         id: operationId(),
         bangumi_episode_id,
+        duration_seconds: ep.duration_seconds ?? null,
         entry_id: row.id,
         manually_edited: false,
       });

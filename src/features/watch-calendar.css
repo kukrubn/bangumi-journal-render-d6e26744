@@ -1,0 +1,115 @@
+.calendar-tabs {
+  width: fit-content;
+  margin-bottom: 1rem;
+}
+.calendar-tabs button {
+  white-space: nowrap;
+  min-height: 2.6rem;
+}
+.watch-month-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(15rem, 2fr);
+  align-items: start;
+  gap: 1rem;
+}
+.watch-month-card {
+  min-width: 0;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .85rem;
+}
+.watch-month-card h2 {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.watch-month-card header p {
+  color: var(--muted);
+  font-size: .86rem;
+  margin-top: .2rem;
+}
+.watch-month-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.watch-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: .15rem;
+  margin-top: 1rem;
+}
+.watch-weekday {
+  text-align: center;
+  color: var(--muted);
+  font-size: .78rem;
+  padding-bottom: .45rem;
+}
+.watch-month-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 3.4rem;
+  padding: .2rem;
+  border-radius: .55rem;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+}
+.watch-month-day small {
+  color: var(--brand);
+  font-size: .7rem;
+  font-weight: 650;
+}
+.watch-month-day:hover, .watch-month-day[aria-pressed="true"] {
+  background: var(--tint);
+}
+.watch-month-day[aria-pressed="true"] {
+  border-color: var(--brand);
+  color: var(--accent);
+}
+.watch-month-day[aria-current] time {
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: .18rem;
+}
+.watch-day-detail ul {
+  margin-top: .6rem;
+}
+.watch-day-detail li {
+  display: flex;
+  align-items: flex-start;
+  gap: .7rem;
+  border-top: 1px solid var(--line);
+  padding: .8rem 0;
+  overflow-wrap: anywhere;
+}
+.watch-day-detail li p {
+  color: var(--muted);
+  font-size: .87rem;
+}
+.watch-note-link {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  margin-right: .55rem;
+  min-height: 2.75rem;
+  color: var(--accent);
+  font-size: .85rem;
+  font-weight: 600;
+}
+.journal-record:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: .4rem;
+  scroll-margin: .6rem;
+}
+@media (max-width: 950px) {
+  .watch-month-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .watch-month-card { padding: .75rem; }
+  .watch-month-day { min-height: 2.85rem; }
+}

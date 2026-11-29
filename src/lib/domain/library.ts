@@ -24,6 +24,7 @@ export const metadataFields = [
   "meta_tags",
   "community_tags",
   "total_episodes",
+  "average_duration_seconds",
   "premiere_date",
   "end_date",
   "air_weekday",
@@ -44,6 +45,7 @@ export const metaLabels: Record<MetadataField, string> = {
   meta_tags: "维基标签",
   community_tags: "社区标签",
   total_episodes: "总集数",
+  average_duration_seconds: "本番单集平均片长",
   premiere_date: "首播日",
   end_date: "结束日",
   air_weekday: "放送星期",
@@ -130,7 +132,7 @@ function tags(v: unknown) {
   const a: unknown[] = Array.isArray(v) ? v : (optionalText(v) ?? "").split(/[,，、\n]/);
   return [...new Set(a.map(optionalText).filter((s): s is string => Boolean(s)))];
 }
-export function cleanManual(value: unknown): ManualValues {
+export function cleanManual(value: unknown, previous?: Pick<Entry, "average_duration_seconds">): ManualValues {
   const p = record(value);
   const title_cn = optionalText(p.title_cn),
     title_original = optionalText(p.title_original);
@@ -146,6 +148,9 @@ export function cleanManual(value: unknown): ManualValues {
     end_date,
     cover_url: httpUrl(p.cover_url),
     platform: optionalText(p.platform),
+    average_duration_seconds: Object.hasOwn(p, "average_duration_seconds")
+      ? integer(p.average_duration_seconds, 1, 2147483647, "本番单集平均片长（秒）")
+      : previous?.average_duration_seconds ?? null,
     total_episodes: integer(p.total_episodes, 1, 2147483647, "总集数"),
     air_weekday: integer(p.air_weekday, 1, 7, "星期"),
     meta_tags: tags(p.meta_tags),
@@ -180,13 +185,14 @@ export function manualLocks(values: ManualValues, old?: Entry, unlock: string[] 
 export function title(e: Pick<Entry, "title_cn" | "title_original">) {
   return e.title_cn || e.title_original || "未命名";
 }
+const shanghaiDate = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
 export function shanghaiDay(now = new Date()) {
-  return new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(now);
+  return shanghaiDate.format(now);
 }
 export function airState(e: Entry, today = shanghaiDay()): keyof typeof airLabels {
   if (e.airing_override) return e.airing_override;

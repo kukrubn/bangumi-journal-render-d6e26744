@@ -4,6 +4,7 @@ import { unzipSync, strFromU8 } from "fflate";
 import { cleanManual } from "../src/lib/domain/library.ts";
 import {
   backupTables,
+  backupVersion,
   emptyTables,
   planRestore,
   type BackupFile,
@@ -28,6 +29,7 @@ function data(): Tables {
     ...stamps,
     id: entry_id,
     bangumi_id: 25,
+    average_duration_seconds: 1320,
     locked_fields: ["title_cn"],
     last_watched_at: now,
     metadata_fetched_at: null,
@@ -60,21 +62,23 @@ function data(): Tables {
     air_date: null,
     title: null,
     manually_edited: true,
+    duration_seconds: 1495,
   });
+  t.watch_events.push({ id: uid(6), entry_id, episode_number: 6, watched_at: now });
   t.entry_tags.push({ entry_id, tag_id: uid(2) });
   return t;
 }
 function file(t: Tables): BackupFile {
-  return { schemaVersion: 1, exportedAt: now, tables: t };
+  return { schemaVersion: 2, exportedAt: now, tables: t };
 }
-test("备份往返包括全部七张表、手动章节、资料锁和书签", () => {
+test("备份往返包括手动章节、资料锁、时长、观看记录和书签", () => {
   const t = data(),
     saved = JSON.parse(JSON.stringify(file(t)));
   const add = planRestore(saved, emptyTables());
-  assert.equal(add.preview.added, 7);
+  assert.equal(add.preview.added, 8);
   assert.equal(add.preview.invalid.length, 0);
   assert.deepEqual(add.changes, t);
-  assert.equal(planRestore(saved, t).preview.unchanged, 7);
+  assert.equal(planRestore(saved, t).preview.unchanged, 8);
 });
 test("按来源与标签名映射父 UUID，子表重建且重放不产生副本", () => {
   const t = data(),
@@ -84,7 +88,7 @@ test("按来源与标签名映射父 UUID，子表重建且重放不产生副本
   entry.id = uid(11);
   tag.id = uid(12);
   tag.name = "rewatch";
-  for (const table of ["entry_tags", "notes", "watch_links", "episode_schedule"] as const)
+  for (const table of ["entry_tags", "notes", "watch_links", "episode_schedule", "watch_events"] as const)
     local[table][0].entry_id = entry.id;
   local.entry_tags[0].tag_id = tag.id;
   local.episode_schedule[0].id = uid(15);
@@ -141,7 +145,7 @@ test("选择文件时标版本与字段均校验，owner_id 由当前会话赋�
   const { preview, changes } = planRestore(file(t), emptyTables());
   assert.equal(preview.invalid.length, 1);
   assert.ok(!("owner_id" in changes.notes[0]));
-  assert.throws(() => planRestore({ ...file(t), schemaVersion: 2 }, emptyTables()));
+  assert.throws(() => planRestore({ ...file(t), schemaVersion: 3 }, emptyTables()));
   assert.throws(() => planRestore({ ...file(t), tables: {} }, emptyTables()));
 });
 test("两个同名手动番保存为不同记录", () => {
@@ -155,9 +159,59 @@ test("CSV 防公式、保留内嵌引号换行，完整包逐表带 BOM", () => 
   assert.equal(csvCell("line1\r\nline2"), '"line1\r\nline2"');
   const t = data(),
     zip = unzipSync(fullCsvZip(t));
-  assert.equal(Object.keys(zip).length, 7);
+  assert.equal(Object.keys(zip).length, backupTables.length);
   for (const table of backupTables)
     assert.deepEqual(Array.from(zip[table + ".csv"].slice(0, 3)), [239, 187, 191]);
   assert.match(strFromU8(zip["notes.csv"]), /860/);
+  assert.match(strFromU8(zip["watch_events.csv"]), /watched_at/);
   assert.match(libraryCsv(t), /Rewatch/);
+});
+
+test("v1 restores aggregate progress without history and preserves collected durations", () => {
+  const local = data();
+  const { watch_events, ...tables } = structuredClone(local);
+  assert.equal(watch_events.length, 1);
+  delete tables.library_entries[0].average_duration_seconds;
+  delete tables.episode_schedule[0].duration_seconds;
+  const legacy = { schemaVersion: 1, exportedAt: now, tables };
+  const initial = planRestore(legacy, emptyTables());
+  assert.deepEqual(initial.preview.invalid, []);
+  assert.deepEqual(initial.changes.watch_events, []);
+  assert.equal(initial.changes.library_entries[0].watched_episodes, 6);
+  assert.equal(initial.changes.library_entries[0].average_duration_seconds, null);
+  assert.equal(initial.changes.episode_schedule[0].duration_seconds, null);
+
+  local.library_entries[0].locked_fields = ["average_duration_seconds", "title_cn"];
+  assert.deepEqual(planRestore(legacy, local).preview, {
+    added: 0, unchanged: 7, conflicts: [], invalid: [],
+  });
+  tables.episode_schedule[0].title = "Earlier title";
+  tables.library_entries[0].watched_episodes = 5;
+  const apply = planRestore(legacy, local, new Set(["library_entries:" + uid(1), "episode_schedule:" + uid(5)]));
+  assert.deepEqual(apply.preview.invalid, []);
+  assert.equal(apply.changes.library_entries[0].average_duration_seconds, 1320);
+  assert.deepEqual(new Set(apply.changes.library_entries[0].locked_fields as string[]),
+    new Set(["average_duration_seconds", "title_cn"]));
+  assert.equal(apply.changes.episode_schedule[0].duration_seconds, 1495);
+  assert.deepEqual(apply.changes.watch_events, []);
+  assert.throws(() => planRestore({ ...legacy, schemaVersion: 2 }, local), /watch_events/);
+});
+
+test("a database awaiting migration exports legacy records and cannot silently lose imported events", () => {
+  const upgraded = data();
+  const oldStore = structuredClone(upgraded);
+  Reflect.deleteProperty(oldStore, "watch_events");
+  Reflect.deleteProperty(oldStore.library_entries[0], "average_duration_seconds");
+  Reflect.deleteProperty(oldStore.episode_schedule[0], "duration_seconds");
+  assert.equal(backupVersion(oldStore), 1);
+  assert.equal(backupVersion(upgraded), 2);
+  assert.equal(Object.keys(unzipSync(fullCsvZip(oldStore))).length, 7);
+  assert.throws(() => planRestore(file(upgraded), oldStore), /目标数据库尚未更新/);
+  assert.deepEqual(planRestore({ schemaVersion: 1, exportedAt: now, tables: oldStore }, oldStore).preview, {
+    added: 0, unchanged: 7, conflicts: [], invalid: [],
+  });
+  const partialMigration = structuredClone(oldStore);
+  partialMigration.episode_schedule[0].duration_seconds = 1100;
+  assert.throws(() => planRestore({ schemaVersion: 1, exportedAt: now, tables: partialMigration }, oldStore),
+    /目标数据库尚未更新/);
 });

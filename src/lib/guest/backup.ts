@@ -41,6 +41,7 @@ export function restore(state: GuestState, input: Record<string, unknown>) {
     for (const row of changes[table]) {
       const pos = positions.get(key(table, row));
       if (pos === undefined) rows.push(row);
+      else if (table === "watch_events") rows[pos] = row;
       else
         rows[pos] = {
           ...row,

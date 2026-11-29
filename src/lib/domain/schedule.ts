@@ -1,4 +1,5 @@
 import { airState, AppError, isoDate, title, type Entry } from "./library.ts";
+import { parseCatalogLength, validSeconds } from "./duration.ts";
 import type { Episode } from "./journal.ts";
 
 const dayMs = 86400000;
@@ -52,6 +53,8 @@ export async function collectEpisodes(
         sort: number;
         ep?: number;
         airdate?: string;
+        duration_seconds?: number;
+        duration?: string;
         name_cn?: string;
         name?: string;
       } | null;
@@ -72,6 +75,7 @@ export async function collectEpisodes(
         sort_no: e.sort,
         episode_no: Number.isFinite(e.ep) && e.ep! > 0 ? e.ep! : null,
         air_date: isoDate(e.airdate),
+        duration_seconds: validSeconds(e.duration_seconds) ?? parseCatalogLength(e.duration),
         title: [e.name_cn, e.name].find((x) => typeof x === "string" && x.trim())?.trim() || null,
       });
     }

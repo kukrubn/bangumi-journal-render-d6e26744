@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 export function Modal({
   title,
   description,
+  initialFocusId,
   children,
   onClose,
   wide = false,
@@ -14,6 +15,7 @@ export function Modal({
 }: {
   title: string;
   description?: string;
+  initialFocusId?: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
@@ -30,6 +32,13 @@ export function Modal({
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content
           className={"modal " + (wide ? "wide" : "")}
+          onOpenAutoFocus={event => {
+            const target = initialFocusId && document.getElementById(initialFocusId);
+            if (target) {
+              event.preventDefault();
+              target.focus();
+            }
+          }}
           {...(description ? {} : { "aria-describedby": undefined })}
         >
           <header className="modal-head">

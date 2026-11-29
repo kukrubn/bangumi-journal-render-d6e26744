@@ -2,11 +2,14 @@ import "server-only";
 import { AppError, version } from "@/lib/domain/library";
 import { minutesPerEpisode, summarize, type DashboardData } from "@/lib/domain/dashboard";
 import { databaseError, type Owner } from "@/lib/supabase/server";
+import { rankDurations } from "@/lib/domain/duration";
+import type { JournalIndex } from "@/lib/domain/journal";
 import { listEntries } from "./library";
 
 export async function readDashboard(actor: Owner): Promise<DashboardData> {
-  const [entries, settings] = await Promise.all([
+  const [entries, episodes, settings] = await Promise.all([
     listEntries(actor),
+    actor.db.rpc("library_episode_index"),
     actor.db
       .from("user_settings")
       .select("minutes_per_episode,version")
@@ -14,8 +17,12 @@ export async function readDashboard(actor: Owner): Promise<DashboardData> {
       .maybeSingle(),
   ]);
   if (settings.error) databaseError(settings.error);
+  // Before the duration migration, entries and progress are readable but the database has no lengths.
+  if (episodes.error && !["PGRST202", "42883"].includes(episodes.error.code))
+    databaseError(episodes.error);
   return {
     stats: summarize(entries),
+    ranking: rankDurations(entries, (episodes.data ?? {}) as unknown as JournalIndex["episodes"]),
     minutes: settings.data?.minutes_per_episode ?? 24,
     version: settings.data?.version ?? null,
   };

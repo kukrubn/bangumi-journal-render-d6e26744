@@ -67,6 +67,8 @@ export function libraryCsv(tables: Tables) {
 export function fullCsvZip(tables: Tables) {
   const files: Record<string, Uint8Array> = {};
   for (const table of backupTables) {
+    // A database awaiting migration can still export its original seven tables.
+    if (table === "watch_events" && !Array.isArray(tables.watch_events)) continue;
     const columns = fieldsFor(table);
     files[table + ".csv"] = strToU8(
       csv(

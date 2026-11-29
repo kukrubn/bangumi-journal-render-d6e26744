@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AppError } from "../src/lib/domain/library.ts";
-import { emptyGuest } from "../src/lib/guest/store.ts";
+import { AppError, shanghaiDay } from "../src/lib/domain/library.ts";
+import { emptyGuest, upgradeGuest } from "../src/lib/guest/store.ts";
 import { edit, manual, progress, readShelf, remove } from "../src/lib/guest/shelf.ts";
 import { journal } from "../src/lib/guest/journal.ts";
 import { restore } from "../src/lib/guest/backup.ts";
@@ -34,6 +34,9 @@ test("guest progress is idempotent, reverses planned→watching and refuses a st
   progress(state, entry, second, false, 2000);
   const third = crypto.randomUUID();
   progress(state, entry, third, false, 2100);
+  const capped = progress(state, entry, crypto.randomUUID(), false, 2150);
+  assert.equal(capped.advanced, false);
+  assert.deepEqual(state.tables.watch_events.map((event) => event.id), [second, third]);
   assert.throws(() => progress(state, entry, second, true, 2200), conflict);
   edit(state, entry, { intent: "complete", version: entry.version, rating: 8 });
   assert.throws(() => progress(state, entry, third, true, 2300), conflict);
@@ -57,7 +60,7 @@ test("guest notes, links and tags roundtrip through account-independent JSON; re
   journal(state, id, "POST", { kind: "tag", name: "二刷" });
   journal(state, id, "POST", { kind: "tag", name: "二刷" });
   const file = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     tables: structuredClone(state.tables),
   };
@@ -105,4 +108,41 @@ test("guest catalogue transmits only public lookup values and rejects requests t
     );
   }
   assert.equal(calls.length, 1);
+});
+
+test("guest history begins with explicit progress, survives backups, and reverses by operation", () => {
+  const { state, entry } = shelf();
+  edit(state, entry, { version: entry.version, values: { ...entry, total_episodes: 9, watched_episodes: 6 } });
+  const legacy = structuredClone(state);
+  Reflect.deleteProperty(legacy.tables, "watch_events");
+  Reflect.deleteProperty(legacy.tables.library_entries[0], "average_duration_seconds");
+  const upgraded = upgradeGuest(legacy);
+  assert.equal(upgraded.tables.library_entries[0].watched_episodes, 6);
+  assert.equal(upgraded.tables.library_entries[0].average_duration_seconds, null);
+  assert.deepEqual(readShelf(upgraded).index.watch_events, []);
+
+  const before = Date.parse("2026-11-30T15:59:59Z");
+  const after = before + 1000;
+  const nextId = crypto.randomUUID();
+  progress(state, entry, token, false, before);
+  progress(state, entry, token, false, after);
+  progress(state, entry, nextId, false, after);
+  assert.deepEqual(state.tables.watch_events.map((event) => [
+    event.episode_number, shanghaiDay(new Date(event.watched_at)),
+  ]), [[7, "2026-11-30"], [8, "2026-12-01"]]);
+  progress(state, entry, nextId, true, after + 1);
+  progress(state, entry, nextId, true, after + 2);
+  progress(state, entry, nextId, false, after + 3);
+  assert.deepEqual(state.tables.watch_events.map((event) => event.id), [token]);
+
+  const file = { schemaVersion: 2, exportedAt: new Date().toISOString(), tables: structuredClone(state.tables) };
+  const target = emptyGuest();
+  const preview = restore(target, { action: "preview", file });
+  restore(target, { action: "apply", file, revision: preview.revision });
+  const restored = target.tables.library_entries[0];
+  assert.equal(progress(target, restored, token, false, after).replayed, true);
+  assert.equal(restored.watched_episodes, 7);
+  assert.deepEqual(target.tables.watch_events, state.tables.watch_events);
+  remove(target, restored, restored.version);
+  assert.deepEqual(target.tables.watch_events, []);
 });

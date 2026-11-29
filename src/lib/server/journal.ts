@@ -9,7 +9,8 @@ import { entryById, listEntries } from "./library";
 async function journalIndex(a: Owner): Promise<JournalIndex> {
   const { data, error } = await a.db.rpc("library_journal_index");
   if (error) databaseError(error);
-  return data as unknown as JournalIndex;
+  const index = data as unknown as JournalIndex;
+  return { ...index, watch_events: index.watch_events ?? [] };
 }
 export async function readShelf(a: Owner) {
   const [entries, index] = await Promise.all([listEntries(a), journalIndex(a)]);
