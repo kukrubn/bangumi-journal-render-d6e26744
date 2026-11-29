@@ -47,6 +47,7 @@ const functions: Record<string, { args: Record<string, string>; rows?: true }> =
   backup_snapshot: { args: {} },
   bangumi_request_slot: { args: { p_backoff_seconds: "integer" }, rows: true },
   increment_progress: { args: { p_entry_id: "uuid", p_request_id: "uuid" }, rows: true },
+  undo_progress: { args: { p_entry_id: "uuid", p_request_id: "uuid" } },
   attach_entry_tag: { args: { p_entry_id: "uuid", p_name: "text" } },
   replace_episode_schedule: { args: { p_entry_id: "uuid", p_bangumi_id: "integer", p_previous_fetch: "timestamptz", p_episodes: "jsonb", p_calendar_weekday: "integer" } },
   apply_collection_page: { args: { p_run_id: "uuid", p_offset: "integer", p_count: "integer", p_total: "integer", p_rows: "jsonb" } },

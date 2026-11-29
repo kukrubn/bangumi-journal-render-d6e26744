@@ -15,6 +15,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
+import android.webkit.JsPromptResult;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -110,12 +111,24 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setUserAgentString(settings.getUserAgentString() + " BangumiJournalAndroid/1.0");
+        settings.setUserAgentString(settings.getUserAgentString() + " BangumiJournalAndroid/1.1");
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new Navigation());
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onJsPrompt(WebView view, String url, String message,
+                                                String value, JsPromptResult result) {
+                String prefix = "journal-local-export:";
+                if (message == null || !message.startsWith(prefix))
+                    return super.onJsPrompt(view, url, message, value, result);
+                Uri top = Uri.parse(view.getUrl() == null ? "" : view.getUrl());
+                boolean allowed = url != null && isSite(Uri.parse(url)) && isSite(top)
+                    && "/guest/settings".equals(top.getEncodedPath());
+                boolean accepted = allowed && documents.localExport(message.substring(prefix.length()), value);
+                result.confirm(accepted ? "ok" : "error");
+                return true;
+            }
             @Override public void onProgressChanged(WebView view, int percent) {
                 progress.setProgress(percent);
                 progress.setVisibility(percent < 100 && offline.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);

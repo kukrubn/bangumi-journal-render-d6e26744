@@ -23,6 +23,7 @@ export default async function SettingsPage() {
             <p>
               登录名 <strong>{displayLoginName(actor.email)}</strong>
             </p>
+            <a className="btn neutral guest-switch" href="/guest">切换到本机片单</a>
           </section>
           {canManageInvites(actor) && <InvitePanel />}
           <SyncPanel />

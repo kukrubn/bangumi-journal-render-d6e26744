@@ -1,10 +1,15 @@
 # 番剧手账
 
-安卓手机可直接[下载「番剧手账」安装包](https://bangumi-journal.onrender.com/downloads/bangumi-journal-android.apk)。使用与网页版相同的账号即可同步。构建说明见[安卓版](android/README.md)。
+记录看到哪一集、决定今天追哪部，把书签、短评和播放链接放进同一份片单。支持电脑、手机浏览器、PWA 和安卓 App。
 
-每个账号都有独立片单的追番 PWA。电脑上整理收藏，手机上点 `+1`、记书签，两端登录同一个站点，刷新就能看到自己的进度。应用使用 Next.js、TypeScript 和 PostgreSQL，附带 Render 与 Neon 的部署配置。
+- **免登录试用**：[打开本机片单](https://bangumi-journal.onrender.com/guest)。数据存放在当前浏览器或 App；清理数据、卸载或换设备前，可以手动导出 JSON。
+- **跨设备追番**：[登录云端片单](https://bangumi-journal.onrender.com/login)。每个受邀账号都有独立片单，同一个账号可在电脑和手机上接着看。
+- **安卓安装**：[下载番剧手账 APK](https://bangumi-journal.onrender.com/downloads/bangumi-journal-android.apk)。安卓客户端构建说明见[安卓版](android/README.md)。
 
 ## 可以做什么
+
+- 首页「今天看什么」结合本篇放送日期、欠番集数和观看进度推荐最多三部，可打开播放链接或直接记一集。推算的日期和集数会标出「预计」。
+- 点错 `+1` 后可在 10 秒内撤销，连同自动切换的观看状态一起恢复。如果另一台设备已经更新了该条目，页面会显示最新进度。
 
 - 用番名、Bangumi 条目 ID 或链接导入，也可以按 Bangumi 用户名批量同步公开收藏。手动录入适合 OVA、自建条目和临时修订的集数。
 - 按在看、想看、已看、搁置和抛弃整理片单。想看的番剧点 `+1` 即转为在看，到最后一集可确认完结并评分。

@@ -4,8 +4,10 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Base64;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -19,11 +21,15 @@ import java.util.concurrent.Executors;
 import javax.net.ssl.HttpsURLConnection;
 
 final class Documents {
-    private static final int OPEN_JSON = 21, SAVE_BACKUP = 22;
+    private static final int OPEN_JSON = 21, SAVE_BACKUP = 22, SAVE_LOCAL = 23;
     private final MainActivity activity;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private ValueCallback<Uri[]> upload;
     private String pendingFormat;
+    private ByteArrayOutputStream localBytes;
+    private int localSize;
+    private String localFormat;
+    private boolean localPickerOpen;
 
     Documents(MainActivity activity) { this.activity = activity; }
 
@@ -49,15 +55,54 @@ final class Documents {
         if (!validFormat(format)) return false;
         if (pendingFormat != null) return true;
         pendingFormat = format;
+        if (!chooseOutput(format, SAVE_BACKUP)) pendingFormat = null;
+        return true;
+    }
+
+    private boolean chooseOutput(String format, int code) {
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType(mime(format)).putExtra(Intent.EXTRA_TITLE, "bangumi-journal-" + LocalDate.now() + "." + format);
         try {
-            activity.startActivityForResult(create, SAVE_BACKUP);
+            activity.startActivityForResult(create, code);
         } catch (ActivityNotFoundException e) {
-            pendingFormat = null;
             activity.tell("未找到系统文件选择器");
+            return false;
         }
         return true;
+    }
+
+    // Only called by the verified guest settings document. No cookies or network involved.
+    boolean localExport(String action, String value) {
+        if (localPickerOpen || value == null) return false;
+        switch (action) {
+            case "begin":
+                String[] parts = value.split(":", -1);
+                if (parts.length != 2 || !validFormat(parts[0])) return false;
+                try { localSize = Integer.parseInt(parts[1]); }
+                catch (NumberFormatException badSize) { return false; }
+                if (localSize <= 0 || localSize > 32 * 1024 * 1024) return false;
+                localFormat = parts[0];
+                localBytes = new ByteArrayOutputStream(localSize);
+                return true;
+            case "append":
+                if (localBytes == null || value.length() > 32 * 1024) return false;
+                try {
+                    byte[] chunk = Base64.decode(value, Base64.NO_WRAP);
+                    if (chunk.length > localSize - localBytes.size()) return false;
+                    localBytes.write(chunk, 0, chunk.length);
+                    return true;
+                } catch (IllegalArgumentException invalidChunk) { return false; }
+            case "save":
+                if (localBytes == null || localBytes.size() != localSize) return false;
+                localPickerOpen = chooseOutput(localFormat, SAVE_LOCAL);
+                if (!localPickerOpen) localBytes = null;
+                return localPickerOpen;
+            case "cancel":
+                localBytes = null;
+                return true;
+            default:
+                return false;
+        }
     }
 
     void result(int code, Uri selected) {
@@ -65,6 +110,22 @@ final class Documents {
         if (code == OPEN_JSON) {
             if (upload == null && uri != null) activity.tell("请重新选择要恢复的 JSON 文件");
             finishUpload(uri);
+        } else if (code == SAVE_LOCAL) {
+            ByteArrayOutputStream ready = localBytes;
+            localPickerOpen = false;
+            localBytes = null;
+            if (uri == null) return;
+            if (ready == null) { activity.tell("请重新导出本机备份"); return; }
+            io.execute(() -> {
+                try (OutputStream out = activity.getContentResolver().openOutputStream(uri, "wt")) {
+                    if (out == null) throw new IOException("无法写入");
+                    ready.writeTo(out);
+                } catch (IOException | SecurityException error) {
+                    notifyUser("保存失败，请检查保存位置后重试");
+                    return;
+                }
+                notifyUser("本机备份已保存");
+            });
         } else if (code == SAVE_BACKUP) {
             String format = pendingFormat;
             pendingFormat = null;

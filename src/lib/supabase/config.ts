@@ -1,5 +1,5 @@
 export function projectConfig(env: Readonly<Record<string, string | undefined>> = process.env) {
-  // A shared developer database is a single-owner installation, including on machines with old Supabase env files.
+  // The direct database keeps its own login realm even if an old Supabase configuration remains.
   if (env.JOURNAL_DATABASE_URL?.trim()) return null;
   const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();

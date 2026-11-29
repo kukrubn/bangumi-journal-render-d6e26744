@@ -19,6 +19,7 @@ import {
   weekSchedule,
 } from "../src/lib/domain/schedule.ts";
 import { emptyFacets, filterEntries } from "../src/lib/domain/filters.ts";
+import { todayPicks } from "../src/lib/domain/today.ts";
 
 const today = "2026-11-27";
 const entry = (patch: Partial<Entry> = {}): Entry => ({
@@ -40,6 +41,27 @@ const ep = (n: number, d: string | null, sort = n): Episode => ({
   episode_no: n,
   sort_no: sort,
   air_date: d,
+});
+
+test("今天看什么 prioritizes dated and estimated updates, respects personal progress and limits the list", () => {
+  const friday = "2026-11-27";
+  const confirmed = entry({ id: "new", watch_status: "planned", total_episodes: 2 });
+  const forecast = entry({ id: "forecast", watch_status: "watching", total_episodes: 12,
+    premiere_date: "2026-11-13", airing_override: "airing", air_weekday: 5, release_pattern: "weekly" });
+  const backlog = entry({ id: "backlog", watch_status: "watching", airing_override: "finished",
+    total_episodes: 12, watched_episodes: 1 });
+  const index: JournalIndex = { notes: {}, tags: [], assignments: {}, links: {},
+    episodes: { new: [ep(1, friday), ep(2, "2026-12-04")], caught: [ep(1, friday), ep(2, "2026-12-04")] } };
+  const picks = todayPicks([backlog, forecast, confirmed,
+    { ...confirmed, id: "caught", watched_episodes: 1 }, { ...forecast, id: "paused", watch_status: "on_hold" },
+    { ...backlog, id: "done", watch_status: "completed" },
+    { ...backlog, id: "future", airing_override: "upcoming", premiere_date: "2026-12-10" },
+    entry({ id: "continue", watch_status: "watching", watched_episodes: 1 }),
+  ], index, friday);
+  assert.deepEqual(picks.map(p => [p.entry.id, p.reason, p.backlog]), [
+    ["new", "今日更新", "攒了 1 集"], ["forecast", "预计今日更新", "预计攒了 3 集"],
+    ["backlog", "有新集可追", "攒了 11 集"],
+  ]);
 });
 const weekly = entry({
   premiere_date: "2026-11-13",

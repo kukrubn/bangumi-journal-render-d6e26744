@@ -4,13 +4,24 @@ export type Saved = {
   suggestCompletion?: boolean;
   created?: boolean;
   advanced?: boolean;
+  undoRequestId?: string;
 };
+let guestDocument = false;
+export function isGuestDocument() {
+  if (typeof window !== "undefined" && /^\/guest(?:\/|$)/.test(window.location.pathname))
+    guestDocument = true;
+  return guestDocument;
+}
 export async function request<T>(
   path: string,
   method = "GET",
   data?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
+  if (isGuestDocument()) {
+    const { guestRequest } = await import("./guest/transport");
+    return (await guestRequest(path, method, data, signal)) as T;
+  }
   const res = await fetch(path, {
     method,
     headers: data === undefined ? undefined : { "Content-Type": "application/json" },
@@ -33,11 +44,4 @@ export async function request<T>(
 export function message(e: unknown) {
   return e instanceof AppError ? e.message : "网络连接中断，请重试";
 }
-export function operationId(): string {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 15) | 64;
-  b[8] = (b[8] & 63) | 128;
-  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join("-");
-}
+export { operationId } from "./domain/operation-id";

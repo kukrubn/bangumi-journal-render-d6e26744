@@ -32,6 +32,7 @@ const tabs = {
   tag: ["个人标签", Tags],
 } as const;
 export function JournalDialog({
+  initialTab = "note",
   entry,
   index,
   today,
@@ -40,6 +41,7 @@ export function JournalDialog({
   onSync,
   syncing,
 }: {
+  initialTab?: Tab;
   entry: Entry;
   index: JournalIndex;
   today: string;
@@ -48,7 +50,7 @@ export function JournalDialog({
   onSync: (e: Entry) => Promise<void>;
   syncing: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>("note");
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [editing, setEditing] = useState<Note | WatchLink | null>(null);
   const [removal, setRemoval] = useState<string | null>(null);
   const [formKey, setFormKey] = useState(0);

@@ -150,16 +150,30 @@ export async function deleteEntry(a: Owner, id: string, expected: unknown) {
   return { id: data.id };
 }
 export async function increment(a: Owner, id: string, requestId: unknown) {
+  const token = uuid(requestId);
   const result = await a.db
-    .rpc("increment_progress", { p_entry_id: id, p_request_id: uuid(requestId) })
+    .rpc("increment_progress", { p_entry_id: id, p_request_id: token })
     .single();
   if (result.error) databaseError(result.error);
   const entry = await entryById(a, id);
+  const stillCurrent = entry.version === result.data.version_after;
   return {
     entry,
     advanced: result.data.advanced,
     replayed: result.data.replayed,
-    suggestCompletion:
-      result.data.suggest_completion && entry.version === result.data.version_after,
+    undoRequestId: result.data.advanced && stillCurrent &&
+      Date.now() - Date.parse(entry.updated_at) < 120_000 ? token : undefined,
+    suggestCompletion: result.data.suggest_completion && stillCurrent,
   };
+}
+
+export async function undoProgress(a: Owner, id: string, requestId: unknown) {
+  const { error } = await a.db.rpc("undo_progress", {
+    p_entry_id: id,
+    p_request_id: uuid(requestId),
+  });
+  if (error?.code === "PJ409")
+    throw new AppError(409, "这次进度已变更或撤销时间已过，请查看最新片单。");
+  if (error) databaseError(error);
+  return { entry: await entryById(a, id) };
 }
