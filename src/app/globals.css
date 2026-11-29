@@ -324,6 +324,21 @@ svg {
 .login-submit {
   margin-top: 0.25rem;
 }
+.guest-entry {
+  display: flex;
+  margin-top: .75rem;
+}
+.guest-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  margin-right: .35rem;
+  color: var(--muted);
+  font-size: .82rem;
+}
+.guest-switch {
+  margin-top: .8rem;
+}
 .password-input {
   display: flex;
   position: relative;
@@ -708,6 +723,22 @@ progress::-moz-progress-bar {
   max-width: 90vw;
   font-size: 0.88rem;
   box-shadow: 0 6px 24px #12271c30;
+}
+.toast .undo-action {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 0.55rem;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.toast span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.toast:has(.undo-action) {
+  padding-block: 0.15rem;
 }
 .modal-overlay {
   position: fixed;

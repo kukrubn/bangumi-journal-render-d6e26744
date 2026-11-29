@@ -1,10 +1,11 @@
 "use client";
 import "./backup.css";
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArchiveRestore, Download, FileJson, FileSpreadsheet, RotateCcw } from "lucide-react";
 import { tableLabels, type Preview } from "@/lib/domain/backup";
 import { AppError } from "@/lib/domain/library";
-import { message } from "@/lib/client";
+import { message, request } from "@/lib/client";
+import { saveGuestFile } from "./guest-download";
 
 type Result = { preview: Preview; revision: string };
 async function restoreRequest<T>(input: object): Promise<T> {
@@ -32,7 +33,10 @@ async function restoreRequest<T>(input: object): Promise<T> {
   return data;
 }
 
-export function BackupPanel({ onRestored }: { onRestored?: () => void } = {}) {
+type GuestExport = typeof import("@/lib/guest/transport").exportGuestFile;
+
+export function BackupPanel({ onRestored, exportLocal }: { onRestored?: () => void; exportLocal?: GuestExport } = {}) {
+  const guest = !!exportLocal;
   const [file, setFile] = useState<{ name: string; data: unknown } | null>(null);
   const [plan, setPlan] = useState<Result | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -41,11 +45,35 @@ export function BackupPanel({ onRestored }: { onRestored?: () => void } = {}) {
     [notice, setNotice] = useState("");
   const control = useRef<HTMLInputElement>(null),
     lock = useRef(false);
+  const [legacyAndroid, setLegacyAndroid] = useState(false);
+  const [fallback, setFallback] = useState("");
+  useEffect(() => {
+    setLegacyAndroid(guest && /BangumiJournalAndroid\/1\.0\b/.test(navigator.userAgent));
+  }, [guest]);
+  function restore<T>(input: object) {
+    return guest ? request<T>("/api/backup", "POST", input) : restoreRequest<T>(input);
+  }
+  async function download(format: "json" | "csv" | "zip") {
+    if (!exportLocal) return;
+    const { blob, name } = await exportLocal(format);
+    setFallback("");
+    if (legacyAndroid) {
+      const text = await blob.text();
+      try {
+        await navigator.clipboard.writeText(text);
+        setNotice("备份已复制，请粘贴到文件并保存为 ." + format);
+      } catch {
+        setFallback(text);
+      }
+    } else {
+      await saveGuestFile(blob, name, format);
+    }
+  }
 
   async function preview(value: unknown) {
     setPlan(null);
     setSelected(new Set());
-    const next = await restoreRequest<Result>({ action: "preview", file: value });
+    const next = await restore<Result>({ action: "preview", file: value });
     setPlan(next);
   }
   async function work(task: () => Promise<void>) {
@@ -84,7 +112,7 @@ export function BackupPanel({ onRestored }: { onRestored?: () => void } = {}) {
   function apply() {
     if (!file || !plan) return;
     void work(async () => {
-      const done = await restoreRequest<{ written: number; kept: number; unchanged: number }>({
+      const done = await restore<{ written: number; kept: number; unchanged: number }>({
         action: "apply",
         file: file.data,
         revision: plan.revision,
@@ -121,19 +149,21 @@ export function BackupPanel({ onRestored }: { onRestored?: () => void } = {}) {
         备份与恢复
       </h2>
       <div className="backup-downloads">
-        <a className="btn neutral" href="/api/backup?format=json" download>
-          <FileJson size={16} />
-          完整 JSON
-        </a>
-        <a className="btn neutral" href="/api/backup?format=csv" download>
-          <FileSpreadsheet size={16} />
-          片单 CSV
-        </a>
-        <a className="btn neutral" href="/api/backup?format=zip" download>
-          <Download size={16} />
-          全部 CSV（ZIP）
-        </a>
+        {([
+          ["json", "完整 JSON", FileJson], ["csv", "片单 CSV", FileSpreadsheet],
+          ["zip", "全部 CSV（ZIP）", Download],
+        ] as const).map(([format, label, Icon]) => {
+          if (!guest) return <a key={format} className="btn neutral" href={"/api/backup?format=" + format} download>
+            <Icon size={16} />{label}</a>;
+          if (legacyAndroid && format === "zip") return null;
+          return <button key={format} type="button" className="btn neutral" disabled={busy}
+            onClick={() => void work(() => download(format))}>
+            <Icon size={16} />{legacyAndroid ? "复制" : ""}{label}</button>;
+        })}
       </div>
+      {legacyAndroid && <p>当前安卓版本支持复制文本备份。覆盖安装新版 APK 后，可直接保存 JSON、CSV 和 ZIP 文件。</p>}
+      {fallback && <label>请长按复制备份内容<textarea value={fallback} readOnly
+        onFocus={e => e.currentTarget.select()} rows={5} /></label>}
       <label className="backup-upload">
         从 JSON 恢复
         <input

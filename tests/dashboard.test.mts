@@ -117,7 +117,7 @@ test("PWA 的唯一预缓存为公共离线页，鉴权/API/RSC 请求不经过�
     shellRequests.map((r) => [r.url, r.credentials, r.redirect]),
     [[origin + "/offline.html", "omit", "error"]],
   );
-  assert.deepEqual(cleaned, ["bangumi-journal-shell-old"]);
+  assert.deepEqual(cleaned, ["bangumi-journal-shell-old", "bangumi-journal-shell-v1"]);
   const navigate = (path: string, mode = "navigate", method = "GET") => {
     let res: Promise<unknown> | undefined;
     handlers.fetch({

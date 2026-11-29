@@ -105,6 +105,17 @@ export async function checkInvitedAccounts(runtimeUrl: string, admin: pg.Client,
         assert.equal((await c.query("select * from public.notes")).rows[0].owner_id,uid);
       });
     }
+    // A retry from two connections restores Alice's snapshot once. Bob has the same entry and request IDs.
+    await Promise.all([1, 2].map(() => shelf(alice, async (c) => {
+      await c.query("select public.undo_progress($1,$2)", [entry, receipt]);
+    })));
+    for (const [uid, watched] of [[alice, 0], [bob, 1]] as const) {
+      await shelf(uid, async (c) => {
+        const row = (await c.query("select watched_episodes, watch_status from public.library_entries where id=$1", [entry])).rows[0];
+        assert.equal(row.watched_episodes, watched);
+        assert.equal(row.watch_status, watched ? "watching" : "planned");
+      });
+    }
     await shelf(randomUUID(),async (c) => {
       assert.equal((await c.query("select public.is_app_owner() as ok")).rows[0].ok,false);
       assert.equal((await c.query("select * from public.library_entries")).rowCount,0);

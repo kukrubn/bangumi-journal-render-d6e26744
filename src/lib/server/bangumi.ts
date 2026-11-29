@@ -12,7 +12,17 @@ function retrySeconds(raw: string | null) {
   const seconds = /^\d+$/.test(raw) ? Number(raw) : (Date.parse(raw) - Date.now()) / 1000;
   return Number.isFinite(seconds) ? Math.max(0, Math.min(2147483647, Math.ceil(seconds))) : 0;
 }
-async function slot(db: Db) {
+// Public catalogue lookups never open a database session or receive a library identity.
+let guestNextRequest = 0;
+async function slot(db: Db | null) {
+  if (!db) {
+    const now = Date.now();
+    const wait = Math.max(0, guestNextRequest - now);
+    if (wait > 2400) throw new AppError(429, "Bangumi 请求较多，请稍后重试", Math.ceil(wait / 1000));
+    guestNextRequest = now + wait + 600;
+    if (wait) await sleep(wait);
+    return;
+  }
   const until = Date.now() + 2600;
   for (;;) {
     const { data, error } = await db.rpc("bangumi_request_slot", { p_backoff_seconds: 0 }).single();
@@ -28,7 +38,7 @@ async function slot(db: Db) {
     await sleep(ms);
   }
 }
-async function upstream(db: Db, path: string, ttl: number, payload?: object): Promise<unknown> {
+async function upstream(db: Db | null, path: string, ttl: number, payload?: object): Promise<unknown> {
   const key = path + JSON.stringify(payload ?? null),
     hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
@@ -70,8 +80,10 @@ async function upstream(db: Db, path: string, ttl: number, payload?: object): Pr
     const backoff =
       retrySeconds(res?.headers.get("retry-after") ?? null) || (res?.status === 429 ? 2 : 0);
     if (backoff && res && (res.status === 429 || res.status >= 500)) {
-      const { error } = await db.rpc("bangumi_request_slot", { p_backoff_seconds: backoff });
-      if (error) databaseError(error);
+      if (db) {
+        const { error } = await db.rpc("bangumi_request_slot", { p_backoff_seconds: backoff });
+        if (error) databaseError(error);
+      } else guestNextRequest = Math.max(guestNextRequest, Date.now() + backoff * 1000);
       if (backoff > 2 || attempt === 2)
         throw new AppError(429, "Bangumi 正在限流，请稍后重试", backoff);
     } else if (res && res.status < 500 && res.status !== 408)
@@ -81,7 +93,7 @@ async function upstream(db: Db, path: string, ttl: number, payload?: object): Pr
   }
   throw new AppError(502, "暂时无法连接 Bangumi，请重试或手动添加");
 }
-export function mainEpisodes(db: Db, subject: number) {
+export function mainEpisodes(db: Db | null, subject: number) {
   return collectEpisodes(subject, (offset) =>
     upstream(db, "/v0/episodes?subject_id=" + subject + "&type=0&limit=100&offset=" + offset, 0),
   );
@@ -102,7 +114,7 @@ export async function collectionPage(db: Db, username: string, offset: number) {
     throw error;
   }
 }
-export async function calendarWeekday(db: Db, id: number) {
+export async function calendarWeekday(db: Db | null, id: number) {
   try {
     return calendarDays(await upstream(db, "/calendar", 3600000))[id] ?? null;
   } catch (e) {
@@ -110,7 +122,7 @@ export async function calendarWeekday(db: Db, id: number) {
     return null;
   }
 }
-export async function searchSubjects(db: Db, keyword: string, offset: number) {
+export async function searchSubjects(db: Db | null, keyword: string, offset: number) {
   const raw = await upstream(db, "/v0/search/subjects?limit=12&offset=" + offset, 300000, {
     keyword,
     sort: "match",
@@ -125,13 +137,13 @@ export async function searchSubjects(db: Db, keyword: string, offset: number) {
       page.data.length >= 12 && offset + 12 < (page.total ?? Infinity) ? offset + 12 : null,
   };
 }
-export async function getSubjectMetadata(db: Db, id: number) {
+export async function getSubjectMetadata(db: Db | null, id: number) {
   const raw = await upstream(db, "/v0/subjects/" + id, 6 * 3600000);
   const subject = normalizeSubject(raw);
   if (subject.bangumi_id !== id) throw new AppError(502, "Bangumi 返回了不同的条目 ID");
   return subject;
 }
-export async function getSubject(db: Db, id: number) {
+export async function getSubject(db: Db | null, id: number) {
   const subject = await getSubjectMetadata(db, id);
   const today = shanghaiDay();
   if (subject.end_date && subject.end_date <= today) return subject;

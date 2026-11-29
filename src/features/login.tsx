@@ -1,10 +1,11 @@
 "use client";
 import { Input } from "@/components/ui/input";
 import { useState, type FormEvent } from "react";
-import { LoaderCircle, LockKeyhole } from "lucide-react";
+import { LoaderCircle, MonitorSmartphone } from "lucide-react";
 import { AccountLayout } from "@/components/account-layout";
 import { PasswordField } from "@/components/password-field";
 import { message, request } from "@/lib/client";
+import { preferGuest } from "@/lib/guest-mode";
 export function Login({
   configured,
   notice,
@@ -28,6 +29,7 @@ export function Login({
         password: fd.get("password"),
         mode: fd.get("mode"),
       });
+      preferGuest(false);
       window.location.replace("/library");
     } catch (err) {
       setError(message(err));
@@ -77,9 +79,10 @@ export function Login({
           {busy && <LoaderCircle className="spin" size={16} />}登录
         </button>
       </form>
-      <p className="privacy">
-        <LockKeyhole size={14} /> 登录后即可访问自己的片单
-      </p>
+      <a className="btn neutral guest-entry" href="/guest">
+        <MonitorSmartphone size={17} /> 免登录，使用本机片单
+      </a>
+      <p className="privacy">本机片单只保存在当前浏览器或 App，换设备不会同步。</p>
     </AccountLayout>
   );
 }

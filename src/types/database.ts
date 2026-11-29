@@ -196,6 +196,10 @@ export type Database = {
           replayed: boolean;
         }[];
       };
+      undo_progress: {
+        Args: { p_entry_id: string; p_request_id: string };
+        Returns: undefined;
+      };
     };
     Enums: {
       watch_state: "watching" | "planned" | "completed" | "on_hold" | "dropped";

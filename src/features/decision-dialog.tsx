@@ -10,6 +10,7 @@ export function DecisionDialog({
   onSaved,
   onRemoved,
   onConflict,
+  onUndo,
 }: {
   entry: Entry;
   deleting: boolean;
@@ -17,6 +18,7 @@ export function DecisionDialog({
   onSaved: (s: Saved) => void;
   onRemoved: (id: string) => void;
   onConflict: () => void;
+  onUndo?: () => Promise<void>;
 }) {
   const [rating, setRating] = useState<number | null>(entry.personal_rating),
     [busy, setBusy] = useState(false),
@@ -76,6 +78,15 @@ export function DecisionDialog({
         )}
       </div>
       <footer className="modal-foot">
+        {onUndo && (
+          <button type="button" className="text-button" disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try { await onUndo(); } finally { setBusy(false); }
+            }}>
+            撤销 +1
+          </button>
+        )}
         <button className="btn neutral ml-auto" disabled={busy} onClick={onClose}>
           {deleting ? "保留" : "稍后"}
         </button>

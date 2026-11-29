@@ -1,7 +1,6 @@
 "use client";
-import { displayLoginName } from "@/lib/domain/member-login";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { WorkspaceNav } from "@/components/workspace-frame";
+import { WorkspaceHeader, WorkspaceNav } from "@/components/workspace-frame";
 import {
   ExternalLink,
   NotebookPen,
@@ -15,7 +14,6 @@ import {
   FolderOpen,
   LayoutGrid,
   ListVideo,
-  LogOut,
   Pencil,
   Play,
   Plus,
@@ -24,8 +22,6 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { Brand } from "@/components/brand";
-import { ThemeToggle } from "@/components/theme-toggle";
 import {
   airLabels,
   shanghaiDay,
@@ -44,13 +40,17 @@ import { JournalDialog } from "./journal-dialog";
 import { WeekCalendar } from "./week-calendar";
 import { useScheduleSync } from "./use-schedule-sync";
 import { Cover } from "./cover";
+import { TodayWatch } from "./today-watch";
 import { EntryEditor } from "./entry-editor";
 import { ImportDialog } from "./import-dialog";
 import { DecisionDialog } from "./decision-dialog";
 
 type Dialog =
   | { type: "new" | "import" }
-  | { type: "edit" | "complete" | "delete" | "journal"; entry: Entry };
+  | { type: "edit" | "complete" | "delete"; entry: Entry }
+  | { type: "journal"; entry: Entry; links?: boolean };
+type ProgressUndo = { entryId: string; requestId: string };
+type Notice = { text: string; undo?: ProgressUndo };
 const groups = { all: "全部番剧", ...watchLabels };
 const icons = {
   all: LayoutGrid,
@@ -68,8 +68,9 @@ type Props = {
   view: "library" | "calendar";
   ownerId: string;
   email: string;
+  guest?: boolean;
 };
-export function Library({ initial, initialIndex, initialDay, view, ownerId, email }: Props) {
+export function Library({ initial, initialIndex, initialDay, view, ownerId, email, guest = false }: Props) {
   const [index, setIndex] = useState(initialIndex);
   const [today, setToday] = useState(initialDay);
   const [facets, setFacets] = useState(emptyFacets);
@@ -80,9 +81,8 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
     [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState<Set<string>>(new Set()),
     [pending, setPending] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState(""),
-    [warning, setWarning] = useState(""),
-    [loggingOut, setLoggingOut] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null),
+    [warning, setWarning] = useState("");
   const mutation = useRef(0),
     readSeq = useRef(0),
     inFlight = useRef(new Set<string>()),
@@ -126,7 +126,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
       if (seq === readSeq.current) setWarning(message(e));
     }
   }, []);
-  const schedule = useScheduleSync(entries, !!dialog || busy.size > 0, refresh);
+  const schedule = useScheduleSync(entries, guest || !!dialog || busy.size > 0, refresh);
   async function journalChanged() {
     mutation.current++;
     await refresh();
@@ -149,7 +149,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
   }, [refresh]);
   useEffect(() => {
     if (!notice) return;
-    const t = setTimeout(() => setNotice(""), 4200);
+    const t = setTimeout(() => setNotice(null), notice.undo ? 10_000 : 4200);
     return () => clearTimeout(t);
   }, [notice]);
   function accept(result: Saved, text: string, close: boolean) {
@@ -166,7 +166,10 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
     });
     if (result.suggestCompletion) setDialog({ type: "complete", entry: result.entry });
     else if (close) setDialog(null);
-    setNotice(text);
+    setNotice({
+      text,
+      undo: result.undoRequestId ? { entryId: result.entry.id, requestId: result.undoRequestId } : undefined,
+    });
     setWarning("");
   }
   async function plus(entry: Entry) {
@@ -183,7 +186,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
       accept(
         result,
         result.advanced
-          ? "已记录第 " +
+          ? "《" + title(result.entry) + "》当前看到第 " +
               result.entry.watched_episodes +
               " 集" +
               (entry.watch_status === "planned" && result.entry.watch_status === "watching"
@@ -202,14 +205,29 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
       setBusy(new Set(inFlight.current));
     }
   }
-  async function logout() {
-    setLoggingOut(true);
+  async function undoProgress(undo: ProgressUndo) {
+    const { entryId, requestId } = undo;
+    if (inFlight.current.has(entryId)) return;
+    inFlight.current.add(entryId);
+    setBusy(new Set(inFlight.current));
     try {
-      await request("/api/auth/logout", "POST", {});
-      window.location.replace("/login");
+      const result = await request<Saved>("/api/library/" + entryId + "/progress", "DELETE", { requestId });
+      const restored = result.entry.watch_status === "planned"
+        ? "已回到想看"
+        : "已看 " + result.entry.watched_episodes + " 集";
+      accept(result, "已撤销这次 +1，" + restored, false);
+      setDialog((current) => current?.type === "complete" && current.entry.id === entryId ? null : current);
     } catch (e) {
-      setWarning(message(e));
-      setLoggingOut(false);
+      if (e instanceof AppError && [404, 409].includes(e.status)) {
+        setDialog((current) => current?.type === "complete" && current.entry.id === entryId ? null : current);
+        await refresh();
+        setNotice({ text: message(e) });
+      } else {
+        setWarning(message(e));
+      }
+    } finally {
+      inFlight.current.delete(entryId);
+      setBusy(new Set(inFlight.current));
     }
   }
   const counts = useMemo(() => {
@@ -257,27 +275,10 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
   });
   return (
     <div className="library-page">
-      <header className="shell-head">
-        <div className="head-inner">
-          <Brand />
-          <div className="header-tools">
-            {email && <span className="account">{displayLoginName(email)}</span>}
-            <ThemeToggle />
-            <button
-              className="icon-btn"
-              onClick={logout}
-              disabled={loggingOut}
-              title="退出登录"
-              aria-label="退出登录"
-            >
-              <LogOut size={18} />
-            </button>
-          </div>
-        </div>
-      </header>
+      <WorkspaceHeader email={email} guest={guest} onError={setWarning} />
       <div className="shell">
         <aside className="side">
-          <WorkspaceNav view={view} />
+          <WorkspaceNav view={view} guest={guest} />
           {view === "library" && (
             <>
               <h2>片单分组</h2>
@@ -356,6 +357,10 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
                   手动添加
                 </button>
               </div>
+              {filter === "all" && !query.trim() && visible.length === entries.length && (
+                <TodayWatch entries={entries} index={index} today={today} busy={busy} pending={pending}
+                  plus={plus} openLinks={(entry) => setDialog({ type: "journal", entry, links: true })} />
+              )}
               <nav className="mobile-groups" aria-label="移动端片单状态">
                 {groupButtons}
               </nav>
@@ -445,21 +450,29 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
       </div>
       <WorkspaceNav
         view={view}
+        guest={guest}
         mobile
         onCurrent={() => {
           clearFilters();
           window.scrollTo({ top: 0 });
         }}
       />
-      {notice && (
+      {notice && !dialog && (
         <div className="toast" role="status">
           <Check size={16} />
-          {notice}
+          <span>{notice.text}</span>
+          {notice.undo && (
+            <button className="undo-action" disabled={busy.has(notice.undo.entryId)}
+              onClick={() => notice.undo && void undoProgress(notice.undo)}>
+              撤销
+            </button>
+          )}
         </div>
       )}
       {dialog?.type === "journal" && entries.some((e) => e.id === dialog.entry.id) && (
         <JournalDialog
           key={dialog.entry.id}
+          initialTab={dialog.links ? "link" : "note"}
           entry={entries.find((e) => e.id === dialog.entry.id)!}
           index={index}
           today={today}
@@ -490,12 +503,14 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
           onClose={() => setDialog(null)}
           onConflict={() => void refresh()}
           onSaved={(s) => accept(s, "已标为已看", true)}
+          onUndo={dialog.type === "complete" && notice?.undo?.entryId === dialog.entry.id
+            ? () => undoProgress(notice.undo!) : undefined}
           onRemoved={(id) => {
             mutation.current++;
             remember(id);
             setEntries((x) => x.filter((e) => e.id !== id));
             setDialog(null);
-            setNotice("已删除番剧");
+            setNotice({ text: "已删除番剧" });
           }}
         />
       )}
