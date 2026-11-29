@@ -37,7 +37,7 @@ import { emptyFacets, filterEntries } from "@/lib/domain/filters";
 import { airedCount, debtLabel, scheduleState } from "@/lib/domain/schedule";
 import { LibraryFacets } from "./facets";
 import { JournalDialog } from "./journal-dialog";
-import { WeekCalendar } from "./week-calendar";
+import { CalendarViews } from "./watch-calendar";
 import { useScheduleSync } from "./use-schedule-sync";
 import { Cover } from "./cover";
 import { TodayWatch } from "./today-watch";
@@ -48,7 +48,7 @@ import { DecisionDialog } from "./decision-dialog";
 type Dialog =
   | { type: "new" | "import" }
   | { type: "edit" | "complete" | "delete"; entry: Entry }
-  | { type: "journal"; entry: Entry; links?: boolean };
+  | { type: "journal"; entry: Entry; links?: boolean; noteId?: string };
 type ProgressUndo = { entryId: string; requestId: string };
 type Notice = { text: string; undo?: ProgressUndo };
 const groups = { all: "全部番剧", ...watchLabels };
@@ -251,8 +251,8 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
     setQuery("");
     setFacets(emptyFacets);
   }
-  function openJournal(entry: Entry) {
-    setDialog({ type: "journal", entry });
+  function openJournal(entry: Entry, noteId?: string) {
+    setDialog({ type: "journal", entry, noteId });
   }
   const existing = new Set(entries.flatMap((e) => (e.bangumi_id ? [e.bangumi_id] : [])));
   function newEntry(s: Saved) {
@@ -322,7 +322,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
             </div>
           )}
           {view === "calendar" ? (
-            <WeekCalendar entries={entries} index={index} today={today} open={openJournal} />
+            <CalendarViews entries={entries} index={index} today={today} open={openJournal} />
           ) : (
             <>
               <section className="hero">
@@ -473,6 +473,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
         <JournalDialog
           key={dialog.entry.id}
           initialTab={dialog.links ? "link" : "note"}
+          initialNoteId={dialog.noteId}
           entry={entries.find((e) => e.id === dialog.entry.id)!}
           index={index}
           today={today}

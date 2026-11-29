@@ -23,6 +23,7 @@ const schema = {
     meta_tags: "strings",
     community_tags: "strings",
     total_episodes: "positive?",
+    average_duration_seconds: "positive?",
     premiere_date: "day?",
     end_date: "day?",
     air_weekday: "positive?",
@@ -46,11 +47,13 @@ const schema = {
     episode_no: "numeric?",
     title: "text?",
     air_date: "day?",
+    duration_seconds: "positive?",
     manually_edited: "boolean",
   },
   notes: { ...child, body: "text?", episode_number: "positive?", position_seconds: "nonnegative?" },
   watch_links: { ...child, label: "text", url: "text" },
   entry_tags: { entry_id: "id", tag_id: "id" },
+  watch_events: { id: "id", entry_id: "id", episode_number: "positive", watched_at: "stamp" },
 } satisfies Record<string, Record<string, string>>;
 
 export type BackupTable = keyof typeof schema;
@@ -63,11 +66,15 @@ export const tableLabels: Record<BackupTable, string> = {
   notes: "笔记与书签",
   watch_links: "播放链接",
   entry_tags: "标签关联",
+  watch_events: "观看记录",
 };
 export type Cell = string | number | boolean | string[] | null;
 export type BackupRow = Record<string, Cell>;
 export type Tables = Record<BackupTable, BackupRow[]>;
-export type BackupFile = { schemaVersion: 1; exportedAt: string; tables: Tables };
+export function backupVersion(tables: Tables): 1 | 2 {
+  return Array.isArray(tables.watch_events) ? 2 : 1;
+}
+export type BackupFile = { schemaVersion: 1 | 2; exportedAt: string; tables: Tables };
 export type Snapshot = { revision: string; tables: Tables };
 export type Conflict = { key: string; table: BackupTable; label: string; fields: string[] };
 export type Preview = {
@@ -85,6 +92,7 @@ export const emptyTables = (): Tables => ({
   notes: [],
   watch_links: [],
   entry_tags: [],
+  watch_events: [],
 });
 function invalid(msg: string): never {
   throw new AppError(422, msg);
@@ -137,14 +145,15 @@ function readCell(kind: string, v: unknown, key: string): Cell {
   }
   return invalid(key + " 缺失或格式无效");
 }
-function parseRow(table: BackupTable, raw: unknown): BackupRow {
-  const source = record(raw),
-    row: BackupRow = {};
+function parseRow(table: BackupTable, source: Record<string, unknown>, legacy: boolean): BackupRow {
+  const row: BackupRow = {};
   const definitions: Record<string, string> = schema[table];
   for (const key of Object.keys(source))
     if (key !== "owner_id" && !Object.hasOwn(definitions, key)) invalid("包含未知字段 " + key);
-  for (const [key, kind] of Object.entries(definitions))
-    row[key] = readCell(kind, source[key], key);
+  for (const [key, kind] of Object.entries(definitions)) {
+    const missingDuration = legacy && !Object.hasOwn(source, key) && key.endsWith("duration_seconds");
+    row[key] = readCell(kind, missingDuration ? null : source[key], key);
+  }
   switch (table) {
     case "user_settings":
       if (
@@ -206,6 +215,7 @@ function natural(table: BackupTable, r: BackupRow): string | null {
   }
 }
 function comparable(field: string, v: Cell) {
+  if (field === "locked_fields" && Array.isArray(v)) return JSON.stringify([...new Set(v)].sort());
   if (field.endsWith("_at") && v !== null) return timestamp(v);
   return JSON.stringify(v);
 }
@@ -222,15 +232,26 @@ export function planRestore(
   selected: ReadonlySet<string> = new Set(),
 ) {
   const file = record(raw);
-  if (file.schemaVersion !== 1 || !timestamp(file.exportedAt))
-    invalid("请输入版本为 1 且带有效导出时间的番剧手账备份");
+  const legacy = file.schemaVersion === 1;
+  if ((!legacy && file.schemaVersion !== 2) || !timestamp(file.exportedAt))
+    invalid("请输入版本为 1 或 2 且带有效导出时间的番剧手账备份");
   const tables = record(file.tables);
   if (Object.keys(tables).some((k) => !Object.hasOwn(schema, k))) invalid("备份包含未知的数据表");
+  if (backupVersion(local) === 1) {
+    // An intermediate installation can already export durations in a legacy snapshot.
+    const hasDuration = (rows: unknown, field: string) =>
+      Array.isArray(rows) && rows.some((r) => r && r[field] != null);
+    if (!legacy || Object.hasOwn(tables, "watch_events") ||
+        hasDuration(tables.library_entries, "average_duration_seconds") ||
+        hasDuration(tables.episode_schedule, "duration_seconds"))
+      throw new AppError(503, "目标数据库尚未更新观看记录备份，请先完成迁移再恢复此文件");
+  }
   const changes = emptyTables();
   const preview: Preview = { added: 0, unchanged: 0, conflicts: [], invalid: [] };
   const parents = new Map<string, string>(),
     tags = new Map<string, string>();
   for (const table of backupTables) {
+    if (legacy && table === "watch_events" && !Object.hasOwn(tables, table)) continue;
     const incoming = tables[table];
     if (!Array.isArray(incoming)) invalid("缺少备份表 " + table);
     const byId = new Map(local[table].map((r) => [primary(table, r), r]));
@@ -244,7 +265,8 @@ export function planRestore(
       sourceIds = new Set<string>();
     for (let i = 0; i < incoming.length; i++) {
       try {
-        const r = parseRow(table, incoming[i]);
+        const source = record(incoming[i]);
+        const r = parseRow(table, source, legacy);
         if (r.entry_id) r.entry_id = parents.get(String(r.entry_id)) ?? invalid("条目引用缺失");
         if (r.tag_id) r.tag_id = tags.get(String(r.tag_id)) ?? invalid("标签引用缺失");
         const sourceId = primary(table, r),
@@ -275,10 +297,20 @@ export function planRestore(
           preview.added++;
           continue;
         }
+        // Legacy files can replace other fields without clearing newer local duration data.
+        if (legacy && table === "library_entries" && !Object.hasOwn(source, "average_duration_seconds")) {
+          r.average_duration_seconds = match.average_duration_seconds ?? null;
+          const locks = (r.locked_fields as string[]).filter((field) => field !== "average_duration_seconds");
+          if ((match.locked_fields as string[]).includes("average_duration_seconds"))
+            locks.push("average_duration_seconds");
+          r.locked_fields = locks;
+        }
+        if (legacy && table === "episode_schedule" && !Object.hasOwn(source, "duration_seconds"))
+          r.duration_seconds = match.duration_seconds ?? null;
         const fields = fieldsFor(table).filter(
           (f) =>
             !["created_at", "updated_at", "version"].includes(f) &&
-            comparable(f, match[f]) !== comparable(f, r[f]),
+            comparable(f, match[f] ?? null) !== comparable(f, r[f]),
         );
         if (!fields.length) {
           preview.unchanged++;

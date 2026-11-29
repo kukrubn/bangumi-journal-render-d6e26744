@@ -113,7 +113,7 @@ export async function editEntry(a: Owner, id: string, p: Record<string, unknown>
       throw conflict();
     patch = { watch_status: "completed", personal_rating: integer(p.rating, 1, 10, "评分") };
   } else {
-    const values = cleanManual(p.values);
+    const values = cleanManual(p.values, old);
     const unlock = Array.isArray(p.unlock)
       ? metadataFields.filter((k) => (p.unlock as unknown[]).includes(k))
       : [];
@@ -152,8 +152,12 @@ export async function deleteEntry(a: Owner, id: string, expected: unknown) {
 export async function increment(a: Owner, id: string, requestId: unknown) {
   const token = uuid(requestId);
   const result = await a.db
-    .rpc("increment_progress", { p_entry_id: id, p_request_id: token })
+    .rpc("record_episode_watch", { p_entry_id: id, p_request_id: token })
     .single();
+  if (result.error?.code === "42883" || result.error?.code === "PGRST202")
+    throw new AppError(503, "数据库需先应用追番月历迁移，进度尚未更新");
+  if (result.error?.code === "PJ409")
+    throw new AppError(409, "该操作已用于其他条目，请刷新后重试");
   if (result.error) databaseError(result.error);
   const entry = await entryById(a, id);
   const stillCurrent = entry.version === result.data.version_after;

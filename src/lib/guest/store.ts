@@ -21,6 +21,14 @@ export const guestOwner = "local-guest";
 export function emptyGuest(): GuestState {
   return { tables: emptyTables() as LocalTables, receipts: {}, revision: 0 };
 }
+// Existing IndexedDB snapshots gain only empty history and unknown metadata.
+export function upgradeGuest(state: GuestState): GuestState {
+  state.tables.watch_events ??= [];
+  for (const row of state.tables.library_entries) row.average_duration_seconds ??= null;
+  for (const row of state.tables.episode_schedule) row.duration_seconds ??= null;
+  return state;
+}
+
 const storageError = () =>
   new AppError(503, "本机存储不可用或空间不足。请检查浏览器存储权限和剩余空间，再重试。");
 
@@ -67,7 +75,7 @@ export async function withGuest<T>(write: boolean, fn: (state: GuestState) => T)
     tx.onabort = () => reject(storageError());
     get.onsuccess = () => {
       try {
-        const state: GuestState = get.result ?? emptyGuest();
+        const state = get.result ? upgradeGuest(get.result) : emptyGuest();
         const initialRevision = state.revision;
         result = fn(state);
         if (write && state.revision !== initialRevision) table.put(state, "local");

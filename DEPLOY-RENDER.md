@@ -6,7 +6,7 @@
 
 已有 Windows 本机开发者账号时，可在本机终端仅注入 Neon 管理员直连地址 `JOURNAL_DB_ADMIN_URL`，运行 `node --experimental-strip-types scripts/prepare-render.mjs`。脚本完成下面第 1 步并将第 3 步所需的六项生产设置写入已忽略的 `.journal-local/render-production.env`。以 `journal.env` 为文件名上传至专用 Render 服务的 Secret Files 后即可按配置启动。重复运行脚本会复用同一运行角色和会话密钥。
 
-1. 在自己的 Neon 免费组织选择专用空库。保管管理员的非连接池 TLS 地址，将它设为本机迁移进程的 `JOURNAL_DB_ADMIN_URL`。在同库的连接池地址中换上一个新的小写运行角色名及至少 32 位的随机密码，得到 `JOURNAL_DATABASE_URL`。从本机 `.env.local` 取原来的 `JOURNAL_DEV_OWNER`。在本机数据库运行时执行下面两行，核对输出的七张表数量。第二个命令保留目标库已有的记录，遇到冲突会回滚，请在站内 JSON 恢复界面逐条处理。
+1. 在自己的 Neon 免费组织选择专用空库。保管管理员的非连接池 TLS 地址，将它设为本机迁移进程的 `JOURNAL_DB_ADMIN_URL`。在同库的连接池地址中换上一个新的小写运行角色名及至少 32 位的随机密码，得到 `JOURNAL_DATABASE_URL`。从本机 `.env.local` 取原来的 `JOURNAL_DEV_OWNER`。在本机数据库运行时执行下面两行，核对输出中各表的记录数。第二个命令保留目标库已有的记录，遇到冲突会回滚，请在站内 JSON 恢复界面逐条处理。
 
    ```powershell
    node scripts/cloud-db.mjs --initialize

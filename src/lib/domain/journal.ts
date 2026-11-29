@@ -10,8 +10,13 @@ export type Tag = Pick<Tables["personal_tags"]["Row"], "id" | "name">;
 export type Episode = Pick<
   Tables["episode_schedule"]["Row"],
   "sort_no" | "episode_no" | "air_date"
+> & Partial<Pick<Tables["episode_schedule"]["Row"], "title" | "duration_seconds">>;
+export type WatchEvent = Pick<
+  Tables["watch_events"]["Row"],
+  "id" | "entry_id" | "episode_number" | "watched_at"
 >;
 export type JournalIndex = {
+  watch_events?: WatchEvent[];
   notes: Record<string, Note[]>;
   links: Record<string, WatchLink[]>;
   tags: Tag[];

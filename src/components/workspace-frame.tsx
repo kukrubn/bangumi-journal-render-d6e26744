@@ -10,7 +10,7 @@ import { leaveGuest } from "@/lib/guest-mode";
 
 const pages = [
   { view: "library", name: "我的片单", short: "片单", icon: Archive },
-  { view: "calendar", name: "放送周表", short: "周表", icon: CalendarDays },
+  { view: "calendar", name: "追番日历", short: "日历", icon: CalendarDays },
   { view: "dashboard", name: "统计看板", short: "看板", icon: ChartColumn },
   { view: "settings", name: "设置与数据", short: "设置", icon: Settings },
 ] as const;

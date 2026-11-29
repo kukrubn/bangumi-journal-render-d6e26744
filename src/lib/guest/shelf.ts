@@ -34,13 +34,20 @@ const completion = (row: LocalEntry) =>
   row.watched_episodes === row.total_episodes &&
   row.watch_status !== "completed";
 
+export function indexEpisodes(state: GuestState) {
+  const episodes: JournalIndex["episodes"] = {};
+  for (const ep of [...state.tables.episode_schedule].sort((a, b) => a.sort_no - b.sort_no))
+    (episodes[ep.entry_id] ??= []).push(ep);
+  return episodes;
+}
 export function readShelf(state: GuestState) {
   const t = state.tables;
   const index: JournalIndex = {
     notes: {},
     links: {},
     assignments: {},
-    episodes: {},
+    episodes: indexEpisodes(state),
+    watch_events: t.watch_events,
     tags: t.personal_tags
       .map(({ id, name }) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name, "zh-CN")),
@@ -50,8 +57,6 @@ export function readShelf(state: GuestState) {
   for (const l of [...t.watch_links].sort((a, b) => a.created_at.localeCompare(b.created_at)))
     (index.links[l.entry_id] ??= []).push(l);
   for (const a of t.entry_tags) (index.assignments[a.entry_id] ??= []).push(a.tag_id);
-  for (const e of [...t.episode_schedule].sort((a, b) => a.sort_no - b.sort_no))
-    (index.episodes[e.entry_id] ??= []).push(e);
   return { entries: t.library_entries.map(viewEntry), index };
 }
 function createEntry(state: GuestState, id: string, values: ReturnType<typeof cleanManual>) {
@@ -106,7 +111,7 @@ export function edit(state: GuestState, row: LocalEntry, p: Record<string, unkno
     row.watch_status = "completed";
     row.personal_rating = integer(p.rating, 1, 10, "评分");
   } else {
-    const values = cleanManual(p.values);
+    const values = cleanManual(p.values, row);
     const unlock = Array.isArray(p.unlock)
       ? metadataFields.filter((k) => (p.unlock as unknown[]).includes(k))
       : [];
@@ -126,6 +131,7 @@ export function remove(state: GuestState, row: LocalEntry, expected: unknown) {
   verifyVersion(row.version, expected);
   const t = state.tables;
   t.library_entries = t.library_entries.filter((e) => e.id !== row.id);
+  t.watch_events = t.watch_events.filter((event) => event.entry_id !== row.id);
   t.entry_tags = t.entry_tags.filter((a) => a.entry_id !== row.id);
   t.watch_links = t.watch_links.filter((l) => l.entry_id !== row.id);
   t.notes = t.notes.filter((n) => n.entry_id !== row.id);
@@ -142,7 +148,7 @@ export function progress(
   undo: boolean,
   now = Date.now(),
 ) {
-  const token = uuid(requestId);
+  const token = uuid(requestId).toLowerCase();
   const key = row.id + "/" + token;
   let receipt = state.receipts[key] as Receipt | undefined;
   if (undo) {
@@ -152,12 +158,21 @@ export function progress(
     }
     Object.assign(row, receipt.before);
     changed(row);
+    state.tables.watch_events = state.tables.watch_events.filter(
+      (event) => event.entry_id !== row.id || event.id !== token,
+    );
     receipt.undone = true;
     state.revision++;
     return { entry: viewEntry(row) };
   }
   const replayed = Boolean(receipt);
   if (!receipt) {
+    // A restored event keeps its operation ID even though undo receipts are device-local.
+    const restored = state.tables.watch_events.find((event) => event.id === token);
+    if (restored) {
+      if (restored.entry_id !== row.id) throw new AppError(409, "操作标识已用于另一部番");
+      return { entry: viewEntry(row), advanced: true, replayed: true, suggestCompletion: false };
+    }
     const { watch_status, watched_episodes, last_watched_at } = row;
     const advanced = row.total_episodes === null || watched_episodes < row.total_episodes;
     if (advanced) {
@@ -165,6 +180,12 @@ export function progress(
       row.watched_episodes++;
       if (watch_status === "planned") row.watch_status = "watching";
       row.last_watched_at = new Date(now).toISOString();
+      state.tables.watch_events.push({
+        id: token,
+        entry_id: row.id,
+        episode_number: row.watched_episodes,
+        watched_at: row.last_watched_at,
+      });
       changed(row);
     }
     receipt = {

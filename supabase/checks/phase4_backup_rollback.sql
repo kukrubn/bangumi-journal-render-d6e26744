@@ -15,7 +15,7 @@ begin
     insert into public.notes(entry_id,body,episode_number,position_seconds) values(e,'天台',6,860) returning id into n;
     snap := public.backup_snapshot();
     select jsonb_object_agg(k,'[]'::jsonb) into blank from jsonb_object_keys(snap->'tables') k;
-    if (select count(*) from jsonb_object_keys(blank)) <> 7 then raise exception '快照表数错误'; end if;
+    if (select count(*) from jsonb_object_keys(blank)) <> 8 then raise exception '快照表数错误'; end if;
     select jsonb_set(blank,'{notes}',jsonb_build_array(rowdata || jsonb_build_object('body','重看','owner_id',other))) into patch
       from jsonb_array_elements(snap->'tables'->'notes') as rows(rowdata) where rowdata->>'id'=n::text;
     if public.restore_backup(patch,snap->>'revision') <> 1 then raise exception '未写入笔记'; end if;
@@ -26,6 +26,16 @@ begin
     exception when serialization_failure then null;
     end;
     snap := public.backup_snapshot();
+    patch := jsonb_set(blank,'{watch_events}',jsonb_build_array(jsonb_build_object(
+        'id',gen_random_uuid(),'entry_id',e,'episode_number',6,'watched_at','2026-11-30T16:00:00Z')));
+    if public.restore_backup(patch,snap->>'revision') <> 1 then raise exception 'history restore failed'; end if;
+    snap := public.backup_snapshot();
+    if not exists(select from jsonb_array_elements(snap->'tables'->'watch_events') ev
+        where ev->>'id'=patch->'watch_events'->0->>'id' and ev->>'episode_number'='6'
+        and (ev->>'watched_at')::timestamptz='2026-11-30T16:00:00Z'::timestamptz and not (ev ? 'owner_id')) then
+        raise exception 'history not exported';
+    end if;
+    patch := jsonb_set(blank,'{notes}',(select jsonb_agg(item) from jsonb_array_elements(snap->'tables'->'notes') item where item->>'id'=n::text));
     -- A valid note followed by an invalid link must roll back the entire restore transaction.
     patch := jsonb_set(patch,'{notes,0,body}','"不应持久化"');
     patch := jsonb_set(patch,'{watch_links}',jsonb_build_array(jsonb_build_object(

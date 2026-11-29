@@ -1,5 +1,7 @@
 import { AppError, integer, watchLabels, type Entry, type WatchStatus } from "./library.ts";
 
+import type { DurationRow } from "./duration.ts";
+
 type StatEntry = Pick<
   Entry,
   "watch_status" | "personal_rating" | "platform" | "meta_tags" | "watched_episodes"
@@ -7,6 +9,7 @@ type StatEntry = Pick<
 export type Distribution = { name: string; count: number }[];
 export type DashboardData = {
   stats: ReturnType<typeof summarize>;
+  ranking: DurationRow[];
   minutes: number;
   version: number | null;
 };

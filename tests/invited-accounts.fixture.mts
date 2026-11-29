@@ -95,6 +95,8 @@ export async function checkInvitedAccounts(runtimeUrl: string, admin: pg.Client,
       await shelf(uid, async (c) => {
         const index = (await c.query("select public.library_journal_index() as val")).rows[0].val;
         assert.equal(index.notes[entry][0].body,uid);
+        assert.deepEqual(index.watch_events.map((e: {id: string; entry_id: string; episode_number: number}) =>
+          [e.id,e.entry_id,e.episode_number]), [[receipt,entry,1]]);
         assert.deepEqual(index.tags.map((x:{name:string})=>x.name),[uid]);
         const backup = (await c.query("select public.backup_snapshot() as val")).rows[0].val;
         assert.deepEqual(backup.tables.library_entries.map((x:{review:string})=>x.review),[uid]);
@@ -113,9 +115,22 @@ export async function checkInvitedAccounts(runtimeUrl: string, admin: pg.Client,
       await shelf(uid, async (c) => {
         const row = (await c.query("select watched_episodes, watch_status from public.library_entries where id=$1", [entry])).rows[0];
         assert.equal(row.watched_episodes, watched);
+        assert.equal((await c.query("select * from public.watch_events")).rowCount, watched);
         assert.equal(row.watch_status, watched ? "watching" : "planned");
       });
     }
+    const duplicateToken = randomUUID();
+    const concurrentResults: boolean[] = [];
+    await Promise.all([1,2].map(() => shelf(bob, async (c) => {
+      const progress = await c.query("select * from public.record_episode_watch($1,$2)",[entry,duplicateToken]);
+      concurrentResults.push(progress.rows[0].replayed);
+    })));
+    assert.deepEqual(concurrentResults.sort(),[false,true]);
+    await shelf(bob, async (c) => {
+      const history = await c.query("select episode_number from public.watch_events where id=$1",[duplicateToken]);
+      assert.deepEqual(history.rows,[{episode_number:2}]);
+      assert.equal((await c.query("select watched_episodes from public.library_entries where id=$1",[entry])).rows[0].watched_episodes,2);
+    });
     await shelf(randomUUID(),async (c) => {
       assert.equal((await c.query("select public.is_app_owner() as ok")).rows[0].ok,false);
       assert.equal((await c.query("select * from public.library_entries")).rowCount,0);
@@ -144,6 +159,26 @@ export async function checkLegacyInviteMigration(url: string) {
     await pgAdmin.query("begin; set local role authenticated");
     await pgAdmin.query("select set_config('request.jwt.claim.sub',$1,true)", [original]);
     assert.equal((await pgAdmin.query("select title_cn from public.library_entries")).rows[0].title_cn,"original shelf");
+    await pgAdmin.query("commit");
+    const undoRelease = "20261129000600_progress_undo.sql";
+    await pgAdmin.query(await readFile(new URL(undoRelease,migrations),"utf8"));
+    const op = randomUUID();
+    await pgAdmin.query("begin; set local role authenticated");
+    await pgAdmin.query("select set_config('request.jwt.claim.sub',$1,true)", [original]);
+    const entry = (await pgAdmin.query("select id from public.library_entries")).rows[0].id;
+    await pgAdmin.query("select public.increment_progress($1,$2)",[entry,op]);
+    await pgAdmin.query("commit");
+    for (const script of (await readdir(migrations)).filter((s) => s > undoRelease && s.endsWith(".sql")).sort())
+      await pgAdmin.query(await readFile(new URL(script,migrations),"utf8"));
+    await pgAdmin.query("begin; set local role authenticated");
+    await pgAdmin.query("select set_config('request.jwt.claim.sub',$1,true)", [original]);
+    const replay = (await pgAdmin.query("select * from public.record_episode_watch($1,$2)",[entry,op])).rows[0];
+    assert.equal(replay.replayed,true);
+    assert.equal(replay.watched_after,1);
+    assert.equal((await pgAdmin.query("select * from public.watch_events")).rowCount,0);
+    await pgAdmin.query("select public.record_episode_watch($1,$2)",[entry,randomUUID()]);
+    assert.deepEqual((await pgAdmin.query("select episode_number from public.watch_events")).rows,
+      [{episode_number:2}]);
     await pgAdmin.query("rollback");
   } finally { await pgAdmin.end(); }
 }

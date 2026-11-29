@@ -13,7 +13,7 @@ type TableSpec = {
 const tables: Record<string, TableSpec> = {
   library_entries: {
     fields: "id bangumi_id owner_id title_cn title_original cover_url platform meta_tags community_tags " +
-      "total_episodes premiere_date end_date air_weekday release_pattern airing_override calendar_seen_on " +
+      "total_episodes average_duration_seconds premiere_date end_date air_weekday release_pattern airing_override calendar_seen_on " +
       "metadata_fetched_at locked_fields watch_status watched_episodes personal_rating review last_watched_at",
     filters: "owner_id id bangumi_id version",
     select: ["*", "id"], order: ["id.asc"],
@@ -43,10 +43,12 @@ const tables: Record<string, TableSpec> = {
 // Types and argument names copied from the deployed function signatures. Named notation preserves SQL defaults.
 const functions: Record<string, { args: Record<string, string>; rows?: true }> = {
   is_app_owner: { args: {} },
+  library_episode_index: { args: {} },
   library_journal_index: { args: {} },
   backup_snapshot: { args: {} },
   bangumi_request_slot: { args: { p_backoff_seconds: "integer" }, rows: true },
   increment_progress: { args: { p_entry_id: "uuid", p_request_id: "uuid" }, rows: true },
+  record_episode_watch: { args: { p_entry_id: "uuid", p_request_id: "uuid" }, rows: true },
   undo_progress: { args: { p_entry_id: "uuid", p_request_id: "uuid" } },
   attach_entry_tag: { args: { p_entry_id: "uuid", p_name: "text" } },
   replace_episode_schedule: { args: { p_entry_id: "uuid", p_bangumi_id: "integer", p_previous_fetch: "timestamptz", p_episodes: "jsonb", p_calendar_weekday: "integer" } },

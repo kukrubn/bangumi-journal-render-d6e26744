@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
-import { planRestore } from "../src/lib/domain/backup.ts";
+import { backupVersion, planRestore } from "../src/lib/domain/backup.ts";
 
 async function asOwner(client, uid) {
   await client.query("SET LOCAL ROLE authenticated");
@@ -25,10 +25,11 @@ export async function copyDeveloperShelf({ source, destination, ownerId }) {
     await local.connect();
     await local.query("BEGIN READ ONLY");
     await asOwner(local, ownerId);
+    const { tables } = await snapshot(local);
     const exported = {
-      schemaVersion: 1,
+      schemaVersion: backupVersion(tables),
       exportedAt: new Date().toISOString(),
-      tables: (await snapshot(local)).tables,
+      tables,
     };
     await local.query("COMMIT");
     await remote.connect();

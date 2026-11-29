@@ -54,10 +54,10 @@ test("RPC default arguments, JSON arrays and scalar/table responses match the da
   const ownerResult = await auth.db.rpc("is_app_owner");
   assert.equal(ownerResult.data, true);
   const progress = fixture([{ advanced: true, replayed: false, suggest_completion: true, version_after: 2 }]);
-  const result = await progress.db.rpc("increment_progress", { p_entry_id: id, p_request_id: id }).single();
+  const result = await progress.db.rpc("record_episode_watch", { p_entry_id: id, p_request_id: id }).single();
   assert.ifError(result.error);
   assert.equal(result.data?.version_after, 2);
-  assert.match(progress.calls[0].text, /p_entry_id => \$1::uuid, p_request_id => \$2::uuid/);
+  assert.match(progress.calls[0].text, /record_episode_watch\(p_entry_id => \$1::uuid, p_request_id => \$2::uuid/);
   const episode = [{ sort_no: 1, title: "第一集" }];
   await auth.db.rpc("replace_episode_schedule", { p_entry_id: id, p_bangumi_id: 1, p_episodes: episode });
   assert.match(auth.calls[1].text, /p_episodes => \$3::jsonb/);

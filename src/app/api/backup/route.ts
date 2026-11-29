@@ -1,7 +1,7 @@
 import { ownerApi } from "@/lib/server/api";
 import { AppError, record } from "@/lib/domain/library";
 import { libraryCsv, fullCsvZip } from "@/lib/domain/backup-csv";
-import { planRestore, type BackupFile, type Snapshot } from "@/lib/domain/backup";
+import { backupVersion, planRestore, type BackupFile, type Snapshot } from "@/lib/domain/backup";
 import { databaseError, type Owner } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export async function GET(req: Request) {
       file = new Blob([new Uint8Array(fullCsvZip(tables))], { type: "application/zip" });
       name = "bangumi-csv-" + date.slice(0, 10) + ".zip";
     } else {
-      const full: BackupFile = { schemaVersion: 1, exportedAt: date, tables };
+      const full: BackupFile = { schemaVersion: backupVersion(tables), exportedAt: date, tables };
       file = new Blob([JSON.stringify(full, null, 2)], { type: "application/json;charset=utf-8" });
       name = "bangumi-journal-" + date.slice(0, 10) + ".json";
     }

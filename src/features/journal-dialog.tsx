@@ -33,6 +33,7 @@ const tabs = {
 } as const;
 export function JournalDialog({
   initialTab = "note",
+  initialNoteId,
   entry,
   index,
   today,
@@ -42,6 +43,7 @@ export function JournalDialog({
   syncing,
 }: {
   initialTab?: Tab;
+  initialNoteId?: string;
   entry: Entry;
   index: JournalIndex;
   today: string;
@@ -143,7 +145,8 @@ export function JournalDialog({
     );
   }
   return (
-    <Modal title={title(entry)} description="追番手记" wide busy={busy} onClose={onClose}>
+    <Modal title={title(entry)} description="追番手记" wide busy={busy} onClose={onClose}
+      initialFocusId={initialNoteId ? "journal-note-" + initialNoteId : undefined}>
       <div className="modal-body journal-body">
         <div className="schedule-summary">
           <div>
@@ -332,7 +335,7 @@ export function JournalDialog({
               </h3>
               {!notes.length && <p className="hint">还没有笔记或书签。</p>}
               {notes.map((n) => (
-                <article key={n.id} className="journal-record">
+                <article key={n.id} id={"journal-note-" + n.id} tabIndex={-1} className="journal-record">
                   <div>
                     {n.episode_number !== null && (
                       <span className="bookmark-label">
