@@ -131,6 +131,8 @@ export async function guestRequest(
   });
 }
 
+export const loadGuestCsv = () => import("../domain/backup-csv.ts");
+
 export async function exportGuestFile(format: "json" | "csv" | "zip") {
   const tables = await withGuest(false, (state) => state.tables);
   const stamp = new Date().toISOString();
@@ -142,7 +144,7 @@ export async function exportGuestFile(format: "json" | "csv" | "zip") {
         type: "application/json;charset=utf-8",
       }),
     };
-  const { libraryCsv, fullCsvZip } = await import("../domain/backup-csv.ts");
+  const { libraryCsv, fullCsvZip } = await loadGuestCsv();
   const blob =
     format === "csv"
       ? new Blob([libraryCsv(tables)], { type: "text/csv;charset=utf-8" })

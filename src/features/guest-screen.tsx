@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { WorkspaceFrame } from "@/components/workspace-frame";
 import { message, request } from "@/lib/client";
 import { leaveGuest, preferGuest } from "@/lib/guest-mode";
+import { exportGuestFile, loadGuestCsv } from "@/lib/guest/transport";
 import { shanghaiDay, type Entry } from "@/lib/domain/library";
 import type { JournalIndex } from "@/lib/domain/journal";
 import type { DashboardData } from "@/lib/domain/dashboard";
@@ -15,8 +16,7 @@ export function GuestLaunchPreference() {
   useEffect(() => {
     preferGuest(true);
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
-      void Promise.all([navigator.serviceWorker.ready, import("@/lib/guest/transport"),
-        import("@/lib/domain/backup-csv")]).then(([{ active }]) => {
+      void Promise.all([navigator.serviceWorker.ready, loadGuestCsv()]).then(([{ active }]) => {
         const assets = performance.getEntriesByType("resource").map(r => r.name)
           .filter(url => url.startsWith(location.origin + "/_next/static/"));
         active?.postMessage({ type: "prepare-guest", assets });
@@ -69,7 +69,7 @@ export function GuestSettings() {
         <p>片单仅保存在当前浏览器或 App。清除网站数据或卸载前，请先导出 JSON 备份。</p>
         <button type="button" className="btn neutral guest-switch" onClick={leaveGuest}>切换到云端账号</button>
       </section>
-      <BackupPanel guest />
+      <BackupPanel exportLocal={exportGuestFile} />
       <InstallApp />
     </div>
   </WorkspaceFrame>;

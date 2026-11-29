@@ -2,6 +2,7 @@
 const prefix = "bangumi-journal-shell-";
 const cacheName = prefix + "v2";
 const fallback = "/offline.html";
+const guestArtwork = "/art/login-station.webp";
 const guestPages = new Set(["/guest", "/guest/calendar", "/guest/dashboard", "/guest/settings"]);
 function assetPath(url) {
   return url.origin === self.location.origin && !url.search &&
@@ -13,7 +14,7 @@ let preparing;
 let lastPrepared = 0;
 async function prepareGuest(loaded) {
   const cache = await caches.open(cacheName);
-  const resources = new Set();
+  const resources = new Set([guestArtwork]);
   for (const raw of loaded) {
     if (typeof raw !== "string") continue;
     const asset = assetPath(new URL(raw, self.location.origin));
@@ -76,7 +77,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method === "GET" && req.mode !== "navigate" && assetPath(url)) {
+  if (req.method === "GET" && req.mode !== "navigate" && (assetPath(url) ||
+      (url.origin === self.location.origin && !url.search && url.pathname === guestArtwork))) {
     event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(url.pathname)) || fetch(req)));
     return;
   }

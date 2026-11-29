@@ -33,7 +33,10 @@ async function restoreRequest<T>(input: object): Promise<T> {
   return data;
 }
 
-export function BackupPanel({ onRestored, guest = false }: { onRestored?: () => void; guest?: boolean } = {}) {
+type GuestExport = typeof import("@/lib/guest/transport").exportGuestFile;
+
+export function BackupPanel({ onRestored, exportLocal }: { onRestored?: () => void; exportLocal?: GuestExport } = {}) {
+  const guest = !!exportLocal;
   const [file, setFile] = useState<{ name: string; data: unknown } | null>(null);
   const [plan, setPlan] = useState<Result | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -51,8 +54,8 @@ export function BackupPanel({ onRestored, guest = false }: { onRestored?: () => 
     return guest ? request<T>("/api/backup", "POST", input) : restoreRequest<T>(input);
   }
   async function download(format: "json" | "csv" | "zip") {
-    const { exportGuestFile } = await import("@/lib/guest/transport");
-    const { blob, name } = await exportGuestFile(format);
+    if (!exportLocal) return;
+    const { blob, name } = await exportLocal(format);
     setFallback("");
     if (legacyAndroid) {
       const text = await blob.text();
