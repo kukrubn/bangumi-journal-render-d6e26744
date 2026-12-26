@@ -72,6 +72,38 @@ export async function checkInvitedAccounts(runtimeUrl: string, admin: pg.Client,
       assert.equal((await admin.query("select has_table_privilege($1,'app_private.accounts','select') or has_table_privilege($1,'app_private.invites','select') as ok",[role])).rows[0].ok,false);
     }
     await assert.rejects(pool.query("select * from app_private.accounts"),{code:"42501"});
+    await assert.rejects(pool.query("select * from app_private.account_settings"),{code:"42501"});
+    await pool.query("select * from app_private.profile($1,'Alice','🌙')",[alice]);
+    assert.equal((await pool.query("select * from app_private.profile($1)",[alice])).rows[0].nickname,"Alice");
+    assert.equal((await pool.query("select * from app_private.profile($1)",[bob])).rowCount,0);
+    const issueReset = (actor:string,uid:string,digest:string) =>
+      pool.query("select app_private.issue_reset($1,$2,$3)",[actor,uid,digest]);
+    const replace = "select app_private.replace_password($1,$2,$3,$4)";
+    const digest = randomBytes(32).toString("hex"), fresh = randomBytes(32).toString("hex");
+    const newHash = "a".repeat(32)+":"+"b".repeat(128);
+    const reset = (key:string)=>pool.query(replace,[null,null,key,newHash]);
+    await assert.rejects(issueReset(alice,bob,digest),{code:"42501"});
+    await issueReset(owner,alice,digest);
+    await admin.query("update app_private.account_settings set reset_until=now()-interval '1 hour' where uid=$1",[alice]);
+    await assert.rejects(reset(digest),{code:"PJ410"});
+    await issueReset(owner,alice,digest);
+    await issueReset(owner,alice,fresh);
+    await assert.rejects(reset(digest),{code:"PJ410"});
+    assert.equal((await pool.query("select app_private.reset_available($1) as ok",[fresh])).rows[0].ok,true);
+    const resets=await Promise.allSettled([reset(fresh),reset(fresh)]);
+    assert.equal(resets.filter(x=>x.status==="fulfilled").length,1);
+    assert.deepEqual(resets.filter(x=>x.status==="rejected").map(x=>x.reason.code),["PJ410"]);
+    assert.equal((await pool.query("select * from app_private.account_by_uid($1)",[alice])).rows[0].password_hash,newHash);
+    assert.equal((await pool.query("select * from app_private.account_by_uid($1)",[bob])).rows[0].password_hash,hash);
+    await issueReset(owner,alice,digest);
+    await pool.query(replace,[alice,newHash,null,hash]);
+    await assert.rejects(reset(digest),{code:"PJ410"});
+    await assert.rejects(pool.query(replace,[alice,newHash,null,hash]),{code:"PJ409"});
+    await pool.query(replace,[owner,null,null,hash]);
+    await issueReset(owner,owner,fresh);
+    await reset(fresh);
+    assert.equal((await pool.query("select app_private.owner_override($1) as hash",[owner])).rows[0].hash,newHash);
+    await assert.rejects(pool.query(replace,[owner,null,null,hash]),{code:"PJ409"});
 
     // Reuse every identifier across three separate owners, including the same source ID and request receipt.
     const entry = randomUUID(), note = randomUUID(), run = randomUUID(), receipt = randomUUID();
@@ -131,6 +163,24 @@ export async function checkInvitedAccounts(runtimeUrl: string, admin: pg.Client,
       assert.deepEqual(history.rows,[{episode_number:2}]);
       assert.equal((await c.query("select watched_episodes from public.library_entries where id=$1",[entry])).rows[0].watched_episodes,2);
     });
+    const batchId=randomUUID();
+    const range="select * from public.save_watch_range($1,$2,$3,$4,$5,$6,$7)";
+    await shelf(alice, async c => {
+      await c.query("insert into public.library_entries(id,title_cn,total_episodes) values($1,'Range',6)",[batchId]);
+      const v=(await c.query(range,[batchId,1,1,3,"2025-01-01","advance",null])).rows[0];
+      assert.deepEqual([v.affected,Number(v.version_after)],[3,2]);
+      await c.query("update public.library_entries set watched_episodes=5 where id=$1",[batchId]);
+      const fill=[batchId,3,2,5,"2025-01-02","history",null];
+      assert.equal((await c.query(range,fill)).rows[0].affected,2);
+      fill[1]=4;
+      assert.equal((await c.query(range,fill)).rows[0].affected,0);
+      const before=await c.query("select id,episode_number,(watched_at at time zone 'Asia/Shanghai')::date::text as day from public.watch_events where entry_id=$1 order by episode_number",[batchId]);
+      assert.deepEqual(before.rows.map(e=>e.day),["2025-01-01","2025-01-01","2025-01-01","2025-01-02","2025-01-02"]);
+      assert.equal((await c.query(range,[batchId,4,1,1,"2024-12-31","correct",before.rows[0].id])).rows[0].affected,1);
+      assert.equal((await c.query("select watched_episodes from public.library_entries where id=$1",[batchId])).rows[0].watched_episodes,5);
+    });
+    await assert.rejects(shelf(alice, async c=>{await c.query(range,[batchId,4,6,6,"2025-01-02","advance",null]);}),{code:"PJ409"});
+    await assert.rejects(shelf(bob, async c=>{await c.query(range,[batchId,5,6,6,"2025-01-02","advance",null]);}),{code:"P0002"});
     await shelf(randomUUID(),async (c) => {
       assert.equal((await c.query("select public.is_app_owner() as ok")).rows[0].ok,false);
       assert.equal((await c.query("select * from public.library_entries")).rowCount,0);

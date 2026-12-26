@@ -44,13 +44,16 @@ import { TodayWatch } from "./today-watch";
 import { EntryEditor } from "./entry-editor";
 import { ImportDialog } from "./import-dialog";
 import { DecisionDialog } from "./decision-dialog";
+import { EpisodeDetails, RecordDialog, type Recording } from "./episodes";
 
 type Dialog =
   | { type: "new" | "import" }
   | { type: "edit" | "complete" | "delete"; entry: Entry }
-  | { type: "journal"; entry: Entry; links?: boolean; noteId?: string };
+  | { type: "episodes"; entry: Entry }
+  | { type: "record"; options: Recording }
+  | { type: "journal"; entry: Entry; links?: boolean; noteId?: string; episode?: number };
 type ProgressUndo = { entryId: string; requestId: string };
-type Notice = { text: string; undo?: ProgressUndo };
+type Notice = { text: string; undo?: ProgressUndo; review?: Entry };
 const groups = { all: "全部番剧", ...watchLabels };
 const icons = {
   all: LayoutGrid,
@@ -148,10 +151,10 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
     };
   }, [refresh]);
   useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(null), notice.undo ? 10_000 : 4200);
+    if (!notice || dialog) return;
+    const t = setTimeout(() => setNotice(null), notice.undo || notice.review ? 10_000 : 4200);
     return () => clearTimeout(t);
-  }, [notice]);
+  }, [notice, dialog]);
   function accept(result: Saved, text: string, close: boolean) {
     mutation.current++;
     const old = latest.current.find((e) => e.id === result.entry.id);
@@ -168,9 +171,22 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
     else if (close) setDialog(null);
     setNotice({
       text,
+      review: result.advanced && (!result.replayed || result.undoRequestId) ? result.entry : undefined,
       undo: result.undoRequestId ? { entryId: result.entry.id, requestId: result.undoRequestId } : undefined,
     });
     setWarning("");
+  }
+  function record(options: Recording) {
+    if (pendingRef.current[options.entry.id]) {
+      setWarning("请先在片单上重试上次的 +1，再记录集数。");
+      setDialog(null);
+      return;
+    }
+    setDialog({ type:"record", options });
+  }
+  function write(entry: Entry, episode: number, noteId?: string) {
+    setNotice(null);
+    setDialog({ type:"journal", entry, episode: noteId ? undefined : episode, noteId });
   }
   async function plus(entry: Entry) {
     if (inFlight.current.has(entry.id)) return;
@@ -193,10 +209,12 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
                 ? "，已移至在看"
                 : "")
           : "已达到当前总集数",
-        false,
+        dialog?.type === "episodes",
       );
+      void refresh();
     } catch (e) {
       if (e instanceof AppError && [400, 403, 404, 422].includes(e.status)) remember(entry.id);
+      setDialog(current => current?.type === "episodes" && current.entry.id === entry.id ? null : current);
       setWarning(
         message(e) + (pendingRef.current[entry.id] ? "。点击卡片上的重试可确认这次进度。" : ""),
       );
@@ -216,6 +234,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
         ? "已回到想看"
         : "已看 " + result.entry.watched_episodes + " 集";
       accept(result, "已撤销这次 +1，" + restored, false);
+      void refresh();
       setDialog((current) => current?.type === "complete" && current.entry.id === entryId ? null : current);
     } catch (e) {
       if (e instanceof AppError && [404, 409].includes(e.status)) {
@@ -275,7 +294,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
   });
   return (
     <div className="library-page">
-      <WorkspaceHeader email={email} guest={guest} onError={setWarning} />
+      <WorkspaceHeader email={email} guest={guest} onError={setWarning} unconfirmed={Object.keys(pending).length > 0} />
       <div className="shell">
         <aside className="side">
           <WorkspaceNav view={view} guest={guest} />
@@ -322,7 +341,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
             </div>
           )}
           {view === "calendar" ? (
-            <CalendarViews entries={entries} index={index} today={today} open={openJournal} />
+            <CalendarViews entries={entries} index={index} today={today} open={openJournal} record={record} write={write} />
           ) : (
             <>
               <section className="hero">
@@ -415,6 +434,8 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
                         index={index}
                         today={today}
                         onOpen={() => openJournal(e)}
+                        onDetails={() => setDialog({type:"episodes", entry:e})}
+                        onProgress={() => record({entry:e, mode:e.total_episodes && e.watched_episodes >= e.total_episodes ? "history" : "advance"})}
                         pending={!!pending[e.id]}
                         busy={busy.has(e.id)}
                         onEdit={() => setDialog({ type: "edit", entry: e })}
@@ -461,6 +482,8 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
         <div className="toast" role="status">
           <Check size={16} />
           <span>{notice.text}</span>
+          {notice.review && <button className="undo-action quick-review"
+            onClick={() => notice.review && write(notice.review, notice.review.watched_episodes)}>写短评</button>}
           {notice.undo && (
             <button className="undo-action" disabled={busy.has(notice.undo.entryId)}
               onClick={() => notice.undo && void undoProgress(notice.undo)}>
@@ -469,11 +492,20 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
           )}
         </div>
       )}
+      {dialog?.type === "episodes" && entries.filter(e => e.id === dialog.entry.id).map(entry =>
+        <EpisodeDetails key={entry.id} entry={entry} index={index} today={today}
+          record={record} write={write} close={() => setDialog(null)} edit={() => setDialog({type:"edit",entry})}
+          journal={() => openJournal(entry)} plus={() => void plus(entry)}
+          busy={busy.has(entry.id) || !!pending[entry.id]} />)}
+      {dialog?.type === "record" && <RecordDialog options={dialog.options} today={today} close={() => setDialog(null)}
+        conflict={() => { setDialog(null); setNotice({text:"记录已变化，请核对新进度后重试"}); void refresh(); }}
+        saved={(result, feedback) => { accept(result, feedback, true); void refresh(); }} />}
       {dialog?.type === "journal" && entries.some((e) => e.id === dialog.entry.id) && (
         <JournalDialog
           key={dialog.entry.id}
           initialTab={dialog.links ? "link" : "note"}
           initialNoteId={dialog.noteId}
+          initialEpisode={dialog.episode}
           entry={entries.find((e) => e.id === dialog.entry.id)!}
           index={index}
           today={today}
@@ -503,7 +535,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
           entry={dialog.entry}
           onClose={() => setDialog(null)}
           onConflict={() => void refresh()}
-          onSaved={(s) => accept(s, "已标为已看", true)}
+          onSaved={(s) => accept({...s, advanced:true}, "已标为已看", true)}
           onUndo={dialog.type === "complete" && notice?.undo?.entryId === dialog.entry.id
             ? () => undoProgress(notice.undo!) : undefined}
           onRemoved={(id) => {
@@ -523,6 +555,8 @@ function EntryCard({
   index,
   today,
   onOpen,
+  onDetails,
+  onProgress,
   pending,
   busy,
   onEdit,
@@ -532,6 +566,8 @@ function EntryCard({
   index: JournalIndex;
   today: string;
   onOpen: () => void;
+  onDetails: () => void;
+  onProgress: () => void;
   pending: boolean;
   busy: boolean;
   onEdit: () => void;
@@ -553,6 +589,7 @@ function EntryCard({
     <article className="entry-card">
       <div className="poster">
         <Cover url={e.cover_url} name={title(e)} />
+        <button className="open-episodes" onClick={onDetails} aria-label={"分集详情 " + title(e)} />
         <span className={"status-label " + e.watch_status}>{watchLabels[e.watch_status]}</span>
         <button className="edit-btn" onClick={onEdit} aria-label={"编辑 " + title(e)}>
           <Pencil size={15} />
@@ -578,7 +615,7 @@ function EntryCard({
           </span>
         )}
         <div className="progress-row">
-          <div className="progress-info">
+          <button className="progress-info" onClick={onProgress} disabled={busy || pending} aria-label={"记录观看 " + title(e)}>
             <span>
               已看 <b>{e.watched_episodes}</b>
               {e.total_episodes ? " / " + e.total_episodes : ""} 集
@@ -592,7 +629,7 @@ function EntryCard({
             ) : (
               <small>总集数待定</small>
             )}
-          </div>
+          </button>
           <button
             className="plus-btn"
             aria-label={(pending ? "重试进度 " : "进度加一 ") + title(e)}
@@ -603,6 +640,9 @@ function EntryCard({
           </button>
         </div>
         <div className="card-shortcuts">
+          <button onClick={onDetails} aria-label={"查看分集 " + title(e)}>
+            <ListVideo size={14} />分集
+          </button>
           <button onClick={onOpen} aria-label={"打开手记 " + title(e)}>
             <NotebookPen size={14} />
             手记{index.notes[e.id]?.length ? " " + index.notes[e.id].length : ""}

@@ -1,9 +1,11 @@
 import { AppError, type Entry } from "@/lib/domain/library";
+import { beginSync } from "./sync-status";
 export type Saved = {
   entry: Entry;
   suggestCompletion?: boolean;
   created?: boolean;
   advanced?: boolean;
+  replayed?: boolean;
   undoRequestId?: string;
 };
 let guestDocument = false;
@@ -22,6 +24,17 @@ export async function request<T>(
     const { guestRequest } = await import("./guest/transport");
     return (await guestRequest(path, method, data, signal)) as T;
   }
+  const finish = beginSync(path);
+  try {
+    const response = await send<T>(path, method, data, signal);
+    finish?.("success");
+    return response;
+  } catch (e) {
+    finish?.(signal?.aborted || (e instanceof AppError && e.status < 500) ? "cancelled" : "failed");
+    throw e;
+  }
+}
+async function send<T>(path: string, method: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, {
     method,
     headers: data === undefined ? undefined : { "Content-Type": "application/json" },
@@ -31,8 +44,7 @@ export async function request<T>(
   });
   const result = await res.json().catch(() => null);
   if (!res.ok || !result) {
-    if (res.status === 401 && !path.startsWith("/api/auth/"))
-      window.location.assign("/login?expired=1");
+    if (res.status === 401 && !path.startsWith("/api/auth/")) window.location.assign("/login?expired=1");
     throw new AppError(
       res.status,
       result?.error || "网络请求未完成，请重试",

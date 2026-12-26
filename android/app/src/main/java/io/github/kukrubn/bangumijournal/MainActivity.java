@@ -50,7 +50,8 @@ public class MainActivity extends Activity {
 
     private static String inviteUrl(Intent intent) {
         Uri uri = intent.getData();
-        return Intent.ACTION_VIEW.equals(intent.getAction()) && isSite(uri) && "/join".equals(uri.getEncodedPath())
+        return Intent.ACTION_VIEW.equals(intent.getAction()) && isSite(uri)
+            && ("/join".equals(uri.getEncodedPath()) || "/reset".equals(uri.getEncodedPath()))
             ? uri.toString() : null;
     }
 
@@ -111,7 +112,7 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setUserAgentString(settings.getUserAgentString() + " BangumiJournalAndroid/1.1");
+        settings.setUserAgentString(settings.getUserAgentString() + " BangumiJournalAndroid/" + BuildConfig.VERSION_NAME);
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
         cookies.setAcceptThirdPartyCookies(web, false);
@@ -134,7 +135,13 @@ public class MainActivity extends Activity {
                 progress.setVisibility(percent < 100 && offline.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
             }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (isSite(Uri.parse(view.getUrl() == null ? "" : view.getUrl()))) documents.pickJson(callback);
+                if (isSite(Uri.parse(view.getUrl() == null ? "" : view.getUrl()))) {
+                    boolean image = false;
+                    for (String type : params.getAcceptTypes()) {
+                        if (type != null && type.startsWith("image/")) image = true;
+                    }
+                    documents.pickFile(callback, image);
+                }
                 else callback.onReceiveValue(null);
                 return true;
             }
@@ -148,6 +155,15 @@ public class MainActivity extends Activity {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri uri = request.getUrl();
             if (isSite(uri)) {
+                if (request.isForMainFrame() && request.hasGesture() && "GET".equals(request.getMethod())
+                    && "/downloads/bangumi-journal-android.apk".equals(uri.getEncodedPath())) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+                    } catch (ActivityNotFoundException e) {
+                        tell("请使用系统浏览器打开安装包链接");
+                    }
+                    return true;
+                }
                 return request.isForMainFrame() && "GET".equals(request.getMethod()) && documents.offerBackup(uri);
             }
             if (request.isForMainFrame() && ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))) {

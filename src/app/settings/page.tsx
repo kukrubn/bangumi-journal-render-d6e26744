@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { AppError } from "@/lib/domain/library";
-import { canManageInvites, requireOwner, serverDb } from "@/lib/supabase/server";
+import { canManageInvites, requireOwner, serverDb, usesJournalAccounts } from "@/lib/supabase/server";
+import { ProfilePanel, PasswordPanel } from "@/features/account-panel";
 import { displayLoginName } from "@/lib/domain/member-login";
 import { InvitePanel } from "@/features/invite-panel";
 import { WorkspaceFrame } from "@/components/workspace-frame";
@@ -23,6 +24,8 @@ export default async function SettingsPage() {
             <p>
               登录名 <strong>{displayLoginName(actor.email)}</strong>
             </p>
+            {usesJournalAccounts(actor) && <><ProfilePanel /><PasswordPanel /></>}
+            {canManageInvites(actor) && <PasswordPanel issue />}
             <a className="btn neutral guest-switch" href="/guest">切换到本机片单</a>
           </section>
           {canManageInvites(actor) && <InvitePanel />}

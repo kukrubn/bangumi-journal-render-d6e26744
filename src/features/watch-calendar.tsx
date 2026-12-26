@@ -6,6 +6,7 @@ import type { JournalIndex } from "@/lib/domain/journal";
 import { monthGrid, monthStart, watchDays } from "@/lib/domain/watch-calendar";
 import { Cover } from "./cover";
 import { WeekCalendar } from "./week-calendar";
+import type { Recording } from "./episodes";
 import "./watch-calendar.css";
 
 type CalendarProps = {
@@ -13,6 +14,8 @@ type CalendarProps = {
   index: JournalIndex;
   today: string;
   open: (entry: Entry, noteId?: string) => void;
+  record: (options: Recording) => void;
+  write: (entry: Entry, n: number) => void;
 };
 
 export function CalendarViews(props: CalendarProps) {
@@ -32,7 +35,9 @@ export function CalendarViews(props: CalendarProps) {
   );
 }
 
-function WatchCalendar({ entries, index, today, open }: CalendarProps) {
+function WatchCalendar({ entries, index, today, open, record, write }: CalendarProps) {
+  const [target, setTarget] = useState("");
+  const entry = entries.find(e => e.id === target) ?? entries[0];
   const days = useMemo(() => watchDays(entries, index), [entries, index]);
   const [choice, setChoice] = useState<string | null>(null);
   const selected = choice ?? today;
@@ -54,7 +59,7 @@ function WatchCalendar({ entries, index, today, open }: CalendarProps) {
       <div className="week-heading">
         <div>
           <h1>追番月历</h1>
-          <p>按上海日期回顾用「+1」标记看完的分集。</p>
+          <p>按上海日期回顾分集记录，选择日期即可补录。</p>
         </div>
       </div>
       <div className="watch-month-layout">
@@ -100,6 +105,14 @@ function WatchCalendar({ entries, index, today, open }: CalendarProps) {
             <h2 id="watch-day-title">{Number(selected.slice(5, 7))} 月 {Number(selected.slice(8))} 日</h2>
             <p>{watched.length ? "看完 " + watched.length + " 集" : "当天还没有观看记录"}</p>
           </header>
+          {entry && selected <= today && selected >= "1900-01-01" && <div className="month-record">
+            <select aria-label="选择补录番剧" value={entry.id} onChange={e => setTarget(e.target.value)}>
+              {entries.map(e => <option key={e.id} value={e.id}>{title(e)}</option>)}
+            </select>
+            <button className="btn neutral" onClick={() => record({ entry, mode:entry.watched_episodes ? "history" : "advance", day:selected })}>
+              补录观看
+            </button>
+          </div>}
           {watched.length > 0 && (
             <ul>
               {watched.map(({ entry, event, reviews }) => (
@@ -108,6 +121,8 @@ function WatchCalendar({ entries, index, today, open }: CalendarProps) {
                   <div>
                     <strong>{title(entry)}</strong>
                     <p>第 {event.episode_number} 集</p>
+                    <button className="episode-date" onClick={() => record({entry, mode:"correct", event})}>修改日期</button>
+                    <button className="watch-note-link" onClick={() => write(entry,event.episode_number)}>写短评</button>
                     {reviews.map((note, i) => (
                       <button className="watch-note-link" key={note.id}
                         aria-label={title(entry) + "第 " + event.episode_number + " 集短评" + (reviews.length > 1 ? " " + (i + 1) : "")}

@@ -103,6 +103,12 @@ export async function readSession(
   return account?.uid === uid && equal(version, memberVersion(secret, account)) ? account : null;
 }
 
+export function resetHash(token: unknown) {
+  if (typeof token !== "string" || !/^[\w-]{43}$/.test(token))
+    throw new AppError(400, "重置链接无效，请重新获取完整链接");
+  return createHash("sha256").update("journal-reset-v1:" + token).digest("hex");
+}
+
 export function inviteHash(token: unknown) {
   if (typeof token !== "string" || !/^[\w-]{43}$/.test(token))
     throw new AppError(400, "邀请链接无效");

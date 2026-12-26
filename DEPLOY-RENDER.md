@@ -17,9 +17,23 @@
 3. 在 Render 的 Environment 设置生产值。沿用本机的 `JOURNAL_DEV_EMAIL`、`JOURNAL_DEV_OWNER`、`JOURNAL_DEV_PASSWORD_HASH` 和 `BANGUMI_USER_AGENT`；`JOURNAL_DATABASE_URL` 使用第 1 步的受限运行角色。Blueprint 自动生成独立的 `JOURNAL_DEV_JWT_SECRET`。CLI 部署也可以将这六项放进仅运行时读取的 `journal.env` Secret File。管理员连接仅供迁移。生产账号配置随环境注入，源码和 Git 历史仅包含变量名称。[Render 密钥配置](https://render.com/docs/configure-environment-variables)
 4. 服务达到 **Live** 后，从 Dashboard 复制实际的 `https://…onrender.com` 域名。免费 Web Service 无访问 15 分钟后休眠，再次打开约需一分钟唤醒。片单保存在 Neon，服务重启后仍可读取。[Render 免费服务](https://render.com/docs/free) · [Neon 免费计划](https://neon.com/docs/introduction/plans)
 
-## 两台设备验收
+## 升级到 v1.2
 
-已有较早部署时，保留原有数据库、运行角色、管理员账号和生产环境变量。在本机迁移终端分别设置同库的 `JOURNAL_DB_ADMIN_URL`、已有的 `JOURNAL_DATABASE_URL` 和原 `JOURNAL_DEV_OWNER`，执行 `node scripts/cloud-db.mjs`。脚本按生产迁移记录只执行缺少的版本。邀请注册需要 `20261128000500_invited_accounts.sql`；迁移完成后发布新代码。
+保留原数据库、运行角色、管理员 ID 和生产环境变量。先备份片单和数据库。在可信终端从新版本源码执行迁移，再合并到自动部署分支。给终端设置同库的 `JOURNAL_DB_ADMIN_URL`、`JOURNAL_DATABASE_URL` 和原 `JOURNAL_DEV_OWNER`，运行 `node scripts/cloud-db.mjs`。已有数据库请勿使用初始化参数。脚本核对已应用的文件并按顺序执行缺少的迁移。
+
+从 v1.1 升级会执行两份新增 SQL。第一份 `20261129000900_episode_history.sql` 添加记录区间的函数和索引，保留旧片单和现有观看日期。第二份 `20261129001000_account_settings.sql` 添加私有账号设置和重置函数。成功后再部署 Web 服务和同一次构建的 APK 与版本文件，避免新代码依赖的数据库函数缺失。
+
+### 管理员找回密码
+
+站点不依赖邮件服务。管理员在网页首次换密后，数据库记录的新密码摘要优先于环境变量中的初始摘要。保留原有变量和签名密钥。修改密码会使其他登录会话失效，使用链接重置后需在所有设备重新登录。
+
+如果管理员也无法登录，可在可信的交互式终端设置本站运行角色的 `JOURNAL_DATABASE_URL` 和 `JOURNAL_DEV_OWNER`，将下方域名换成本站 HTTPS 地址并执行命令。终端会显示一条有效期 30 分钟的管理员专用链接，打开后设置新密码即可。请勿在构建任务、共享日志或工单中运行。
+
+```powershell
+node scripts/owner-reset.mjs https://your-site.example
+```
+
+## 两台设备验收
 
 管理员可在「设置与数据 → 邀请朋友」生成链接。让朋友用另一浏览器打开链接并设置密码，保存自己的登录号，进入空片单。在自己的另一台设备登录后应能读到同一份数据。管理员原有片单应保持原样。
 

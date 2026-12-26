@@ -199,6 +199,11 @@ export type Database = {
         Args: { p_backoff_seconds?: number };
         Returns: { granted: boolean; retry_at: string }[];
       };
+      save_watch_range: {
+        Args: { p_entry_id: string; p_version: number; p_first: number; p_last: number;
+          p_day: string; p_mode: string; p_event_id: string | null };
+        Returns: { affected: number; version_after: number }[];
+      };
       record_episode_watch: Database["public"]["Functions"]["increment_progress"];
       increment_progress: {
         Args: { p_entry_id: string; p_request_id: string };

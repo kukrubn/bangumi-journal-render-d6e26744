@@ -14,6 +14,9 @@ export function canManageInvites(actor: Owner): boolean {
   const session = developerOwners.get(actor.db);
   return !!session?.inviteAdmin && session.uid === actor.uid;
 }
+export function usesJournalAccounts(actor: Owner): boolean {
+  return developerOwners.get(actor.db)?.uid === actor.uid && !!developerConfig()?.database;
+}
 export async function serverDb(writeHeaders?: Headers): Promise<Db> {
   const jar = await cookies();
   const developer = developerConfig();
@@ -21,7 +24,7 @@ export async function serverDb(writeHeaders?: Headers): Promise<Db> {
     const session = await developerSession(developer, jar.get(devCookie)?.value ?? "");
     if (session) {
       const db = developerDb(developer, session.uid);
-      developerOwners.set(db, { uid: session.uid, email: session.email, inviteAdmin: session === developer && !!developer.database });
+      developerOwners.set(db, { uid: session.uid, email: session.email, inviteAdmin: session.uid === developer.uid && !!developer.database });
       return db;
     }
   }

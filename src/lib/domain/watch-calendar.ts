@@ -44,7 +44,9 @@ export function watchDays(entries: Entry[], index: JournalIndex) {
     else days.set(date, [row]);
   }
   for (const group of days.values()) {
-    group.sort((a, b) => Date.parse(a.event.watched_at) - Date.parse(b.event.watched_at));
+    // Batch events share a timestamp. Their UUIDs are random and carry no viewing order.
+    group.sort((a, b) => Date.parse(a.event.watched_at) - Date.parse(b.event.watched_at)
+      || a.entry.id.localeCompare(b.entry.id) || a.event.episode_number - b.event.episode_number);
   }
   return days;
 }

@@ -1,6 +1,6 @@
 // Only anonymous guest shells, their compiled assets and the public offline page are cached.
 const prefix = "bangumi-journal-shell-";
-const cacheName = prefix + "v2";
+const cacheName = prefix + "v3";
 const fallback = "/offline.html";
 const guestArtwork = "/art/login-station.webp";
 const guestPages = new Set(["/guest", "/guest/calendar", "/guest/dashboard", "/guest/settings"]);

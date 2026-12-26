@@ -6,6 +6,7 @@ import { edit, manual, progress, readShelf, remove } from "../src/lib/guest/shel
 import { journal } from "../src/lib/guest/journal.ts";
 import { restore } from "../src/lib/guest/backup.ts";
 import { guestRequest } from "../src/lib/guest/transport.ts";
+import { saveHistory } from "../src/lib/guest/shelf.ts";
 
 const conflict = (e: unknown) => e instanceof AppError && e.status === 409;
 const id = crypto.randomUUID(),
@@ -18,6 +19,30 @@ function shelf() {
   });
   return { state, entry: state.tables.library_entries[0] };
 }
+test("batch progress, missing history and correction preserve existing dates and totals", () => {
+  const {state,entry} = shelf();
+  const range = {first:1,last:2,mode:"advance",day:"2025-04-02",version:entry.version};
+  for (const invalid of [{last:3},{first:2},{day:"2025-02-29"},{day:"9999-12-31"},{last:501}])
+    assert.throws(() => saveHistory(state,entry,{...range,...invalid}),AppError);
+  const batch = saveHistory(state,entry,range);
+  assert.equal(batch.affected,2);
+  assert.equal(batch.entry.watch_status,"watching");
+  assert.equal(batch.suggestCompletion,true);
+  assert.throws(() => saveHistory(state,entry,range),conflict);
+  const events = state.tables.watch_events;
+  const original = events[0].watched_at;
+  events.pop();
+  const fill = {...range,mode:"history",day:"2025-04-03",version:entry.version};
+  assert.equal(saveHistory(state,entry,fill).affected,1);
+  assert.equal(events[0].watched_at,original);
+  assert.equal(saveHistory(state,entry,{...fill,version:entry.version}).affected,0);
+  const fix = {...fill,mode:"correct",last:1,version:entry.version,eventId:events[1].id};
+  assert.throws(() => saveHistory(state,entry,fix),conflict);
+  saveHistory(state,entry,{...fix,eventId:events[0].id});
+  assert.equal(events.length,2);
+  assert.equal(shanghaiDay(new Date(events[0].watched_at)),fill.day);
+  assert.equal(entry.watched_episodes,2);
+});
 test("guest progress is idempotent, reverses planned→watching and refuses a stale undo", () => {
   const { state, entry } = shelf();
   const first = progress(state, entry, token, false, 1000);

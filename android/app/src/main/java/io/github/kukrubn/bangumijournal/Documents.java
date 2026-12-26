@@ -33,11 +33,12 @@ final class Documents {
 
     Documents(MainActivity activity) { this.activity = activity; }
 
-    void pickJson(ValueCallback<Uri[]> callback) {
+    void pickFile(ValueCallback<Uri[]> callback, boolean image) {
         if (upload != null) upload.onReceiveValue(null);
         upload = callback;
         Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+            .setType(image ? "image/*" : "*/*").putExtra(Intent.EXTRA_MIME_TYPES, image ?
+                new String[] { "image/jpeg", "image/png", "image/webp" } : new String[] {
                 "application/json", "text/json", "text/plain", "application/octet-stream"
             });
         try {
@@ -108,7 +109,7 @@ final class Documents {
     void result(int code, Uri selected) {
         Uri uri = selected != null && "content".equals(selected.getScheme()) ? selected : null;
         if (code == OPEN_JSON) {
-            if (upload == null && uri != null) activity.tell("请重新选择要恢复的 JSON 文件");
+            if (upload == null && uri != null) activity.tell("请重新选择文件");
             finishUpload(uri);
         } else if (code == SAVE_LOCAL) {
             ByteArrayOutputStream ready = localBytes;

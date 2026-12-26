@@ -5,7 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { AppError } from "@/lib/domain/library";
 import { connectionOptions, developerPostgres } from "./postgres";
-import { accountByEmail, accountByUid } from "./member-store";
+import { accountByEmail, accountByUid, ownerOverride } from "./member-store";
 import { issueSession, readSession, sessionLifetime, verifyAccountPassword, type LoginAccount } from "./account-credentials.ts";
 import { isProjectAuthCookie, projectConfig } from "../supabase/config";
 
@@ -48,18 +48,24 @@ type Config = NonNullable<ReturnType<typeof developerConfig>>;
 const signature = (key: string, data: string) =>
   createHmac("sha256", key).update(data).digest("base64url");
 
+async function administrator(c: Config): Promise<LoginAccount> {
+  const hash = c.database ? await ownerOverride(c.database,c.uid) : null;
+  return { uid:c.uid, email:c.email, hash:hash ?? c.hash };
+}
+
 export async function authenticateDeveloper(c: Config, email: string, password: string) {
   if (email !== c.email && (Buffer.byteLength(email) > 254 || email.includes("\0")))
     throw new AppError(401, "邮箱、登录号或密码有误");
-  const account = email === c.email ? c : c.database ? await accountByEmail(c.database, email) : null;
+  const account = email === c.email ? await administrator(c) : c.database ? await accountByEmail(c.database, email) : null;
   // Use the same password derivation for an unknown email to avoid revealing registered accounts.
   const valid = await verifyAccountPassword(account?.uid ?? null, account?.hash ?? c.hash, password);
   if (account && !valid) throw new AppError(401, "邮箱、登录号或密码有误");
   return valid ? account : null;
 }
 
-export function developerSession(c: Config, token: string) {
-  return readSession(c.secret, c, token, (uid) =>
+export async function developerSession(c: Config, token: string) {
+  const admin = /^\d{10}\.[0-9a-f]{36}\.[\w-]{43}$/.test(token) ? await administrator(c) : c;
+  return readSession(c.secret, admin, token, (uid) =>
     c.database ? accountByUid(c.database, uid) : Promise.resolve(null));
 }
 
