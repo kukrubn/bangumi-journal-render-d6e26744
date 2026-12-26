@@ -43,6 +43,7 @@ export function SyncNotice() {
   const cloud = useCloud();
   const state = useCloudState();
   const [error, setError] = useState("");
+  const [retrying, setRetrying] = useState(false);
   if (!cloud || !state?.data) return null;
   const failed = state.pending.find((p) => p.failure);
   const count = state.pending.length;
@@ -55,6 +56,19 @@ export function SyncNotice() {
       (p) => p.failure && actionGroup(p.action) === actionGroup(a),
     );
     const last = group[group.length - 1].action;
+    const recover =
+      reading && a.expected === null && !!a.book && failed.failure?.includes("数据库约束");
+    const retry = async () => {
+      setError("");
+      setRetrying(true);
+      try {
+        await cloud.engine.retryImport(a.id);
+      } catch (e) {
+        setError(message(e));
+      } finally {
+        setRetrying(false);
+      }
+    };
     const dismiss = async () => {
       if (!confirm("将放弃这 " + group.length + " 项本机修改，保留云端记录。确定继续吗？")) return;
       try {
@@ -78,7 +92,7 @@ export function SyncNotice() {
             有 {group.length} 项修改未同步
           </strong>
           <p>
-            {failed.failure}。
+            {recover ? "上次导入未成功。联网后可以用本机保存的书目重新提交" : failed.failure}。
             {state.busy
               ? "正在核对云端记录。"
               : entry && !reading && !notes
@@ -110,8 +124,23 @@ export function SyncNotice() {
           )}
           {error && <p>{error}</p>}
         </div>
-        <button type="button" className="btn neutral" disabled={state.busy} onClick={dismiss}>
-          保留云端记录
+        {recover && (
+          <button
+            type="button"
+            className="btn primary"
+            disabled={state.busy || state.offline || retrying}
+            onClick={retry}
+          >
+            {retrying ? "正在核对书架" : "重试导入"}
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn neutral"
+          disabled={state.busy || retrying}
+          onClick={dismiss}
+        >
+          {recover ? "放弃本机导入" : "保留云端记录"}
         </button>
       </section>
     );

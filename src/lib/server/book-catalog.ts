@@ -8,7 +8,7 @@ import {
   type BookHit,
   type BookPage,
 } from "@/lib/domain/book-catalog";
-import { upstream } from "./bangumi";
+import { searchCatalog, upstream } from "./bangumi";
 
 type Query = ReturnType<typeof bookQuery>;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -29,7 +29,7 @@ async function fetchNeo(path: string): Promise<unknown> {
       headers: {
         Accept: "application/json",
         "User-Agent":
-          "kukrubn/bangumi-journal/1.5.1 (https://github.com/kukrubn/bangumi-journal-render-d6e26744)",
+          "kukrubn/bangumi-journal/1.5.2 (https://github.com/kukrubn/bangumi-journal-render-d6e26744)",
       },
       cache: "no-store",
       credentials: "omit",
@@ -94,19 +94,14 @@ function page(raw: unknown, query: Query): BookPage {
 export async function books(params: URLSearchParams): Promise<BookPage> {
   const query = bookQuery(params);
   if (query.provider === "bangumi") {
-    const raw = query.byId
-      ? await upstream(null, "/v0/subjects/" + query.q, 6 * 3600000)
-      : await upstream(
-          null,
-          "/v0/search/subjects?limit=" + pageSize + "&offset=" + (query.page - 1) * pageSize,
-          300000,
-          {
-            keyword: query.q,
-            sort: "match",
-            filter: { type: [1], nsfw: false },
-          },
-        );
-    return page(raw, query);
+    if (query.byId)
+      return page(await upstream(null, "/v0/subjects/" + query.q, 6 * 3600000), query);
+    const result = await searchCatalog(null, 1, query.q, (query.page - 1) * pageSize, pageSize);
+    return {
+      ...page(result, query),
+      more: query.page < 20 && result.nextOffset !== null,
+      fallback: result.fallback,
+    };
   }
   const path = query.byId
     ? "book/" + query.q

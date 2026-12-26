@@ -76,6 +76,45 @@ export async function checkRoom(page: Page, origin: string) {
   await button("兴趣空间").click();
   await page.locator(".room-book").click();
   await entrance.locator(".bound-book").waitFor({ state: "attached" });
+  // Sample the real CSS animations synchronously, before the skip timer unmounts them.
+  const spreads = await entrance.evaluate((frame) => {
+    const animations = frame.getAnimations({ subtree: true });
+    const book = frame.querySelector(".bound-book")!;
+    const hinge = book.querySelector(".folio-fold")!;
+    const sample = (time: number) => {
+      for (const animation of animations) animation.currentTime = time;
+      const box = frame.getBoundingClientRect();
+      const left = book.querySelector(":scope > .verso")!.getBoundingClientRect();
+      const right = book.querySelector(":scope > .recto")!.getBoundingClientRect();
+      const spine = box.left + box.width / 2;
+      return {
+        turn: getComputedStyle(hinge).transform,
+        flush:
+          box.width > 0 &&
+          box.height > 0 &&
+          Math.abs(left.left - box.left) < 1 &&
+          Math.abs(right.right - box.right) < 1 &&
+          Math.abs(left.right - spine) < 1 &&
+          Math.abs(right.left - spine) < 1 &&
+          [left, right].every(
+            (side) => Math.abs(side.top - box.top) < 1 && Math.abs(side.bottom - box.bottom) < 1,
+          ),
+      };
+    };
+    const times = [0, 330, 850];
+    const phone = times.map(sample);
+    frame.style.width = "960px";
+    const wide = times.map(sample);
+    frame.style.removeProperty("width");
+    return [phone, wide];
+  });
+  for (const spread of spreads) {
+    assert.ok(
+      spread.every((s) => s.flush),
+      "书脊须居中且书页应始终铺满入场区域",
+    );
+    assert.equal(new Set(spread.map((s) => s.turn)).size, 3, "书页应从右向左翻过书脊");
+  }
   await entrance.waitFor({ state: "detached" });
   await button("搜索导入").click();
   await page.getByLabel("书名、ID 或链接").fill("N1234Ab");

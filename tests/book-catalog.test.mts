@@ -117,6 +117,13 @@ test("漫画区分系列与单行本、原作与画师，连载话数不触发�
   assert.equal(hit?.seed.totalChapters, null);
   assert.equal(hit?.seed.totalVolumes, 5);
   assert.equal(hit?.seed.cover, item.images.large);
+  const resized = "https://lain.bgm.tv/r/400/pic/cover/l/20/20/234.jpg";
+  assert.equal(bangumiBook({ ...item, images: { common: resized } }, "manga")?.seed.cover, resized);
+  for (const url of [
+    resized.replace("/400/", "/user/"),
+    resized.replace("lain.bgm.tv", "example.org"),
+  ])
+    assert.equal(bangumiBook({ ...item, images: { common: url } }, "manga")?.seed.cover, null);
   assert.equal(hit?.seed.tags?.filter((t) => t === "韩国").length, 1);
   assert.equal(bangumiBook(item, "novel"), null);
   const single = bangumiBook(

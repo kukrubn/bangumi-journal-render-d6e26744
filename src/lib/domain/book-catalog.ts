@@ -20,7 +20,7 @@ export type BookSeed = Partial<
   >
 > & { title: string };
 export type BookHit = { seed: BookSeed; url: string; label: string };
-export type BookPage = { items: BookHit[]; more: boolean };
+export type BookPage = { items: BookHit[]; more: boolean; fallback?: boolean };
 export type BookProvider = "bangumi" | "neodb";
 
 const ncode = /^n\d{4}[a-z]{1,3}$/i;
@@ -154,7 +154,9 @@ function image(raw: unknown, provider: BookProvider) {
     if (
       u.port ||
       u.href.length > 1500 ||
-      !u.pathname.startsWith(provider === "neodb" ? "/m/" : "/pic/cover/")
+      !(provider === "neodb"
+        ? u.pathname.startsWith("/m/")
+        : /^\/(?:r\/\d{1,4}\/)?pic\/cover\//.test(u.pathname))
     )
       return null;
     if (

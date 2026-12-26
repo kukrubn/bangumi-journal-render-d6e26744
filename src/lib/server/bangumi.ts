@@ -1,4 +1,5 @@
 import "server-only";
+import { resilientSearch } from "@/lib/domain/bangumi-search";
 import { AppError, shanghaiDay } from "@/lib/domain/library";
 import { calendarDays, normalizeSubject, preview, type SubjectPreview } from "@/lib/domain/bangumi";
 import { databaseError, type Db } from "@/lib/supabase/server";
@@ -18,7 +19,8 @@ async function slot(db: Db | null) {
   if (!db) {
     const now = Date.now();
     const wait = Math.max(0, guestNextRequest - now);
-    if (wait > 2400) throw new AppError(429, "Bangumi 请求较多，请稍后重试", Math.ceil(wait / 1000));
+    if (wait > 2400)
+      throw new AppError(429, "Bangumi 请求较多，请稍后重试", Math.ceil(wait / 1000));
     guestNextRequest = now + wait + 600;
     if (wait) await sleep(wait);
     return;
@@ -38,13 +40,41 @@ async function slot(db: Db | null) {
     await sleep(ms);
   }
 }
-export async function upstream(db: Db | null, path: string, ttl: number, payload?: object): Promise<unknown> {
+type RequestBudget = { attempts?: number; timeoutMs?: number };
+const pending = new Map<string, Promise<unknown>>();
+export async function upstream(
+  db: Db | null,
+  path: string,
+  ttl: number,
+  payload?: object,
+  budget: RequestBudget = {},
+): Promise<unknown> {
   const key = path + JSON.stringify(payload ?? null),
     hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;
+  // Share only anonymous, cacheable catalogue reads. Account and collection reads keep their own session.
+  if (db || ttl <= 0) return fetchUpstream(db, path, ttl, payload, budget, key);
+  const active = pending.get(key);
+  if (active) return active;
+  const result = fetchUpstream(null, path, ttl, payload, budget, key);
+  pending.set(key, result);
+  try {
+    return await result;
+  } finally {
+    pending.delete(key);
+  }
+}
+async function fetchUpstream(
+  db: Db | null,
+  path: string,
+  ttl: number,
+  payload: object | undefined,
+  { attempts = 3, timeoutMs = 8000 }: RequestBudget,
+  key: string,
+) {
   const ua = process.env.BANGUMI_USER_AGENT?.trim();
   if (!ua) throw new AppError(503, "请在 .env.local 中配置 BANGUMI_USER_AGENT 并重启");
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     await slot(db);
     let res: Response | undefined;
     try {
@@ -52,7 +82,7 @@ export async function upstream(db: Db | null, path: string, ttl: number, payload
         method: payload ? "POST" : "GET",
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(timeoutMs),
         headers: {
           "User-Agent": ua,
           Accept: "application/json",
@@ -76,6 +106,7 @@ export async function upstream(db: Db | null, path: string, ttl: number, payload
       }
       return value;
     }
+    if (res?.body) await res.body.cancel().catch(() => {});
     if (res?.status === 404) throw new AppError(404, "Bangumi 条目不存在或不可见");
     const backoff =
       retrySeconds(res?.headers.get("retry-after") ?? null) || (res?.status === 429 ? 2 : 0);
@@ -84,11 +115,11 @@ export async function upstream(db: Db | null, path: string, ttl: number, payload
         const { error } = await db.rpc("bangumi_request_slot", { p_backoff_seconds: backoff });
         if (error) databaseError(error);
       } else guestNextRequest = Math.max(guestNextRequest, Date.now() + backoff * 1000);
-      if (backoff > 2 || attempt === 2)
+      if (backoff > 2 || attempt + 1 === attempts)
         throw new AppError(429, "Bangumi 正在限流，请稍后重试", backoff);
     } else if (res && res.status < 500 && res.status !== 408)
-      throw new AppError(502, "Bangumi 未接受此请求，请检查 User-Agent 或改用手动添加");
-    if (attempt < 2)
+      throw new AppError(503, "Bangumi 未接受此请求，请稍后重试或改用条目 ID");
+    if (attempt + 1 < attempts)
       await sleep(Math.max(backoff * 1000, 300 * 2 ** attempt) + Math.random() * 140);
   }
   throw new AppError(502, "暂时无法连接 Bangumi，请重试或手动添加");
@@ -122,20 +153,29 @@ export async function calendarWeekday(db: Db | null, id: number) {
     return null;
   }
 }
-export async function searchSubjects(db: Db | null, keyword: string, offset: number) {
-  const raw = await upstream(db, "/v0/search/subjects?limit=12&offset=" + offset, 300000, {
+export function searchCatalog(
+  db: Db | null,
+  type: 1 | 2,
+  keyword: string,
+  offset: number,
+  limit: number,
+) {
+  return resilientSearch(
+    (path, ttl, payload) =>
+      upstream(db, path, ttl, payload, {
+        attempts: payload ? 2 : 1,
+        timeoutMs: payload ? 4250 : 5500,
+      }),
+    type,
     keyword,
-    sort: "match",
-    filter: { type: [2] },
-  });
-  const page = raw as { data?: unknown[]; total?: number };
-  if (!page || !Array.isArray(page.data)) throw new AppError(502, "Bangumi 搜索结果格式已变化");
+    offset,
+    limit,
+  );
+}
+export async function searchSubjects(db: Db | null, keyword: string, offset: number) {
+  const page = await searchCatalog(db, 2, keyword, offset, 12);
   const data = page.data.map(preview).filter((s): s is SubjectPreview => !!s);
-  return {
-    data,
-    nextOffset:
-      page.data.length >= 12 && offset + 12 < (page.total ?? Infinity) ? offset + 12 : null,
-  };
+  return { data, nextOffset: page.nextOffset, fallback: page.fallback };
 }
 export async function getSubjectMetadata(db: Db | null, id: number) {
   const raw = await upstream(db, "/v0/subjects/" + id, 6 * 3600000);

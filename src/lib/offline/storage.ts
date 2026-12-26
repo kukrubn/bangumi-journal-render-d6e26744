@@ -88,6 +88,19 @@ export async function append(db: IDBDatabase, uid: string, action: Action) {
   tx.objectStore("outbox").add({ uid, action });
   await complete(tx);
 }
+// Keep the original IDs and sequence so replay is idempotent, including after a reload.
+export async function resumePending(db: IDBDatabase, uid: string, ids: Set<string>) {
+  const tx = db.transaction("outbox", "readwrite");
+  const store = tx.objectStore("outbox");
+  const rows: Queued[] = await read(store.index("owner").getAll(uid));
+  for (const row of rows) {
+    if (!ids.has(row.action.id) || !row.failure) continue;
+    delete row.failure;
+    store.put(row);
+  }
+  await complete(tx);
+}
+
 export async function resolvePending(db: IDBDatabase, uid: string, ids: Set<string>, failure?: string) {
   const tx = db.transaction("outbox", "readwrite");
   const store = tx.objectStore("outbox");

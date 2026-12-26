@@ -11,9 +11,11 @@ export type DiscoveryItem = SubjectPreview & {
 };
 export type DiscoveryDetail = DiscoveryItem & { summary: string; directors: string[] };
 export type SeasonQuery = { year: number; quarter: number; month: number; offset: number };
-export type SeasonPage = { data: DiscoveryItem[]; next: SeasonQuery | null };
+export type SeasonPage = { data: DiscoveryItem[]; next: SeasonQuery | null; cachedAt?: number };
 export const firstYear = 1900;
-export const pageSize = 100;
+export const pageSize = 40;
+export const smallPageSize = 20;
+const maxOffset = 1000 - smallPageSize;
 
 export function seasonQuery(params: URLSearchParams, today = shanghaiDay()): SeasonQuery {
   const year = integer(params.get("year"), firstYear, Number(today.slice(0, 4)) + 1, "年份");
@@ -21,8 +23,8 @@ export function seasonQuery(params: URLSearchParams, today = shanghaiDay()): Sea
   if (!year || !quarter) throw new AppError(422, "请选择年份与季度");
   const first = (quarter - 1) * 3 + 1;
   const month = integer(params.get("month"), first, first + 2, "月份") ?? first;
-  const offset = integer(params.get("offset"), 0, 900, "分页位置") ?? 0;
-  if (offset % pageSize) throw new AppError(422, "分页位置无效");
+  const offset = integer(params.get("offset"), 0, maxOffset, "分页位置") ?? 0;
+  if (offset % smallPageSize) throw new AppError(422, "分页位置无效");
   return { year, quarter, month, offset };
 }
 
@@ -85,16 +87,31 @@ export function discoveryDetail(raw: unknown, id: number): DiscoveryDetail {
   };
 }
 
-export function seasonPage(raw: unknown, query: SeasonQuery): SeasonPage {
-  const { data, total, offset } = object(raw);
-  if (!Array.isArray(data) || (offset != null && offset !== query.offset))
+export function seasonPage(raw: unknown, query: SeasonQuery, requested = pageSize): SeasonPage {
+  const { data, total, offset, limit = requested } = object(raw);
+  if (
+    !Array.isArray(data) ||
+    (offset != null && offset !== query.offset) ||
+    (limit !== pageSize && limit !== smallPageSize) ||
+    limit > requested ||
+    data.length > limit ||
+    (total != null && (typeof total !== "number" || !Number.isSafeInteger(total) || total < 0)) ||
+    (data.length > 0 && !data.some(preview))
+  )
     throw new AppError(502, "Bangumi 新番目录格式已变化");
+  // An empty/truncated response with more rows advertised is a failed page.
+  // Never advance to the next month and silently skip the missing shows.
+  const nextOffset = query.offset + data.length;
+  if (
+    typeof total === "number" &&
+    ((nextOffset < total && data.length < limit) || (data.length && nextOffset > total))
+  )
+    throw new AppError(502, "Bangumi 新番目录分页不完整");
   const prefix = query.year + "-" + String(query.month).padStart(2, "0") + "-";
   const rows = data.map(item).filter((s): s is DiscoveryItem => !!s?.date?.startsWith(prefix));
   // Advance by raw rows, even when private, malformed or non-animation items are skipped.
-  const nextOffset = query.offset + pageSize;
-  const more = data.length === pageSize && (total == null || nextOffset < count(total));
-  if (more && nextOffset > 900) throw new AppError(502, "本月条目超出目录分页范围");
+  const more = data.length === limit && (total == null || nextOffset < count(total));
+  if (more && nextOffset > maxOffset) throw new AppError(502, "本月条目超出目录分页范围");
   const next = more
     ? { ...query, offset: nextOffset }
     : query.month < query.quarter * 3

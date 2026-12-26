@@ -23,6 +23,7 @@ import {
   openCache,
   pendingFor,
   resolvePending,
+  resumePending,
   type Snapshot,
 } from "./storage";
 
@@ -329,6 +330,43 @@ export class ShelfEngine {
       void this.sync();
       return result;
     });
+  retryImport = async (id: string) => {
+    // The previous deployment could reject a new book while the tables were being split.
+    // Pull first so a manual re-import on another device does not create a second copy.
+    if (!navigator.onLine) throw new AppError(503, "请联网后再重试");
+    await this.refresh(true);
+    await this.atomic(async () => {
+      const base = this.base;
+      if (!base || !this.db || !this.valid()) throw new AppError(401, "请重新登录");
+      if (this.state.offline || this.state.error || !navigator.onLine)
+        throw new AppError(503, "无法核对云端书架，请稍后重试");
+      const pending = await pendingFor(this.db, base.owner.uid);
+      const failed = pending.find((p) => p.action.id === id);
+      const a = failed?.action;
+      if (!failed?.failure || a?.kind !== "reading" || a.expected !== null || !a.book) return;
+      const draft = a.book;
+      const books = base.shelf.organizer?.books ?? [];
+      if (
+        books.some(
+          (b) =>
+            b.id === a.entryId ||
+            (draft.bangumiId && b.bangumiId === draft.bangumiId) ||
+            (draft.url && draft.url === b.url && b.kind === draft.kind),
+        )
+      )
+        throw new AppError(409, "云端已有这部作品。请核对本机记录，避免重复导入。");
+      cleanAction(a);
+      const ids = new Set(
+        pending.filter((p) => p.failure && group(p.action) === group(a)).map((p) => p.action.id),
+      );
+      await resumePending(this.db, base.owner.uid, ids);
+      const fresh = await pendingFor(this.db, base.owner.uid);
+      if (!this.valid()) return;
+      this.show(base, fresh);
+      this.channel?.postMessage("data");
+    });
+    await this.sync();
+  };
   discard = async (action: Action) => {
     await this.atomic(async () => {
       const b = this.base;
