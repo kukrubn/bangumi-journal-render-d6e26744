@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { newBook, editBook, type BookAction, type Book } from "../src/lib/domain/reading.ts";
+import { neoBook } from "../src/lib/domain/book-catalog.ts";
 import { emptyExtra, parseVolume } from "../src/lib/domain/reading-extra.ts";
 import { emptyTables, planRestore } from "../src/lib/domain/backup.ts";
 import { emptyOrganizer } from "../src/lib/domain/organizer.ts";
@@ -37,6 +38,48 @@ export async function checkReadingRows(shelf: RunAs, alice: string, bob: string)
   const restore = (changes: object, revision: string) =>
     sql(alice, "select public.restore_backup($1,$2) as data", [JSON.stringify(changes), revision]);
   const base = mergeShelf(null, await read());
+  // Public NeoDB search result, including the non-numeric source ID, missing
+  // category tags and a cover stored under /m/item/bangumi/ rather than /m/book/.
+  const raw = {
+    uuid: "31VMWPxMud2vQfpVcDZq72",
+    category: "book",
+    display_title: "妹妹人生",
+    title: "妹妹人生",
+    orig_title: "いもーとらいふ",
+    author: ["入間人間"],
+    tags: [],
+    cover_image_url:
+      "https://neodb.social/m/item/bangumi/2025/11/24/d87cda1a-1a0d-4280-9c4f-918495759df0.jpg",
+  };
+  const hit = neoBook(raw, "novel");
+  assert(hit);
+  const imported = editBook(undefined, { ...newBook("novel"), ...hit.seed });
+  assert.equal(imported.book?.title, raw.title);
+  assert.equal(imported.book?.original, raw.orig_title);
+  assert.equal(imported.book?.author, raw.author[0]);
+  assert.equal(imported.book?.cover, raw.cover_image_url);
+  assert.equal(imported.book?.url, "https://neodb.social/book/" + raw.uuid);
+  assert.equal(imported.book?.bangumiId, null);
+
+  // A pre-migration server writing a whole shelf to settings after the split
+  // violates this specific constraint. Replaying the same action through the
+  // current RPC must preserve all metadata, settings and the request receipt.
+  await assert.rejects(
+    sql(alice, "update public.user_settings set organizer=$1 where owner_id=auth.uid()", [
+      { ...base.organizer, books: [imported.book] },
+    ]),
+    { code: "23514", constraint: "books_stored_separately" },
+  );
+  assert.equal((await read(base.cursor)).kind, "same");
+  await write(imported);
+  const synced = mergeShelf(base, await read(base.cursor));
+  assert.deepEqual(synced.organizer, { ...base.organizer, books: [imported.book] });
+  assert.equal(synced.settingsVersion, base.settingsVersion);
+  await write(imported);
+  assert.equal((await read(synced.cursor)).kind, "same");
+  assert.deepEqual(mergeShelf(null, await read()).organizer, synced.organizer);
+  await write(editBook(imported.book!, null));
+
   const vol = parseVolume({
     id: randomUUID(),
     label: "4.5",

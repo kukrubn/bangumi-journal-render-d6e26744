@@ -183,6 +183,18 @@ export async function checkBrowserSync(
     await click(mobile, "关闭");
     await mobile.reload();
     await see(mobile, "离线 · 2 项待传");
+    await click(mobile, "退出登录");
+    await dialog.getByText(/还有 2 项修改未同步/).waitFor();
+    // The existing last-moment outbox check must still block a destructive logout.
+    let guardMessage = "";
+    mobile.once("dialog", (prompt) => {
+      guardMessage = prompt.message();
+      void prompt.dismiss();
+    });
+    await click(mobile, "确认退出");
+    await dialog.waitFor({ state: "hidden" });
+    assert.match(guardMessage, /2 项修改未同步.*丢弃/);
+    await see(mobile, "离线 · 2 项待传");
     await click(mobile, "我的系列");
     await see(mobile, "晴日系列");
     await click(mobile, "关闭");
@@ -245,8 +257,23 @@ export async function checkBrowserSync(
     await click(mobile, "检查应用更新");
     await see(mobile, "当前已是最新版本");
     assert(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    let logoutRequests = 0;
+    mobile.on("request", (r) => {
+      if (r.url() === url + "/api/auth/logout") logoutRequests++;
+    });
+    for (const action of ["取消", "关闭", "Escape"]) {
+      await click(mobile, "退出登录");
+      await dialog.locator("button:focus").filter({ hasText: "取消" }).waitFor();
+      if (action === "Escape") await mobile.keyboard.press(action);
+      else await click(mobile, action);
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal(logoutRequests, 0);
+      assert.equal(new URL(mobile.url()).pathname, "/settings");
+    }
     await click(mobile, "退出登录");
+    await click(mobile, "确认退出");
     await mobile.waitForURL("**/login");
+    assert.equal(logoutRequests, 1);
     const remaining = await mobile.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolve) => {
         const r = indexedDB.open("bangumi-journal-cloud");
@@ -319,6 +346,25 @@ export async function checkBrowserSync(
     const center = await open(390, true);
     await center.goto(url + "/guest#manga");
     await checkCenter(center);
+    const guestMode = async () =>
+      (await center.context().cookies(url + "/library")).some(
+        (c) => c.name === "journal_local_mode" && c.value === "1",
+      );
+    const switchDialog = center.getByRole("dialog", { name: "切换到云端账号？" });
+    await click(center, "切换到云端账号");
+    await switchDialog.getByText(/本机片单会保留/).waitFor();
+    await center.keyboard.press("Escape");
+    await switchDialog.waitFor({ state: "hidden" });
+    assert(await guestMode());
+    await center.goto(url + "/guest/settings");
+    await center.locator(".guest-switch").click();
+    await switchDialog.getByRole("button", { name: "取消" }).click();
+    await switchDialog.waitFor({ state: "hidden" });
+    assert(await guestMode());
+    await center.locator(".guest-switch").click();
+    await click(center, "确认切换");
+    await center.waitForURL((u) => u.pathname !== "/guest/settings", { waitUntil: "commit" });
+    assert(!(await guestMode()));
     await center.close();
     const { checkRoom } = await import("./room-browser.fixture.mts");
     const space = await open(390, true, "room");

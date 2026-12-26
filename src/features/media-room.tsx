@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useId, useMemo, useState, useRef } from "react";
 import {
   BookOpen,
   BookMarked,
@@ -554,6 +554,85 @@ export function ReadingHero({ books, novel }: { books: Book[]; novel: boolean })
     </section>
   );
 }
+// Each strip hinges on the previous one, so the tip of the page follows the
+// spine with a delay. Both faces display matching slices of a continuous page.
+function PageFold({ part = 0, illustrated }: { part?: number; illustrated: boolean }) {
+  return (
+    <span className="folio-fold">
+      <span className="folio-face">
+        <span className="folio-page recto" style={{ left: -part * 100 + "%" }}>
+          <span className="folio-print" />
+        </span>
+      </span>
+      <span className="folio-face reverse">
+        <span className="folio-page verso" style={{ left: (part - 3) * 100 + "%" }}>
+          <span className={illustrated ? "folio-plate" : "folio-print"} />
+        </span>
+      </span>
+      {part < 3 && <PageFold part={part + 1} illustrated={illustrated} />}
+    </span>
+  );
+}
+
+function NovelEntrance({ last }: { last?: Book }) {
+  const hills = useId();
+  return (
+    <i className="bound-book">
+      <span className="folio-page verso">
+        <span className="folio-opening">
+          <svg viewBox="0 0 300 306" fill="currentColor">
+            <defs>
+              <clipPath id={hills}>
+                <circle cx="150" cy="150" r="134" />
+              </clipPath>
+            </defs>
+            <circle cx="150" cy="150" r="140" fill="none" stroke="#ac8442" />
+            <g clipPath={`url(#${hills})`}>
+              <circle cx="150" cy="150" r="134" fill="#d6b776" opacity=".22" />
+              <circle cx="193" cy="100" r="36" fill="#c7833d" />
+              <path fill="#fbf1cf" d="M128 104l134-4 18 5z M146 115l88-5 65 5z" />
+              <path
+                opacity=".18"
+                d="M0 130L26 109L46 117L88 82L101 103L127 121L145 140L167 132L199 160L221 133L246 148L292 105V210H0Z"
+              />
+              <path
+                opacity=".43"
+                d="M0 152Q23 141 51 159L107 131L162 159L237 117L281 144L302 173V209H0Z"
+              />
+              <path opacity=".85" d="M0 140L65 161L98 157L164 196L213 178L254 145L300 163V220H0Z" />
+              <path fill="#c5b688" d="M0 207H300V251L184 295H90Z" />
+              <path d="M0 159L66 196L131 218L74 220L156 239L88 244L211 263L275 210L296 184V305H0Z" />
+              <path
+                fill="#ffefd0"
+                d="M162 212h57l-32 3 25 3-55 1 33-4z M133 224h67l-22 5z M159 233h35l-18 4z"
+              />
+              <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                <path d="M103 61q7-3 13 3 3-8 11-10M133 77q6-1 10 3 4-6 9-7M77 70q6-2 10 2 4-6 10-7" />
+              </g>
+            </g>
+          </svg>
+          阅读手账
+        </span>
+      </span>
+      <span className="folio-page recto">
+        <span className="folio-ribbon" />
+        <span className="folio-title">
+          <BookMarked />
+          <em>我的书房</em>
+          <span className="chapter-line">
+            {last ? "上次读到第 " + last.chapter + " 章" : "故事从这里开始"}
+          </span>
+        </span>
+      </span>
+      {[0, 1, 2].map((sheet) => (
+        <span className="folio-sheet" key={sheet}>
+          <PageFold illustrated={sheet === 2} />
+        </span>
+      ))}
+    </i>
+  );
+}
+
 export function Entrance({ media, books }: { media: Media; books: Book[] }) {
   const fx = media.effect;
   if (!fx || fx.key !== media.active) return null;
@@ -583,24 +662,7 @@ export function Entrance({ media, books }: { media: Media; books: Book[] }) {
               <i className="ink-burst">唰</i>
             </>
           ) : (
-            <>
-              <i className="dust" />
-              <i className="bound-book">
-                <b className="leaf back" />
-                <b className="leaf last" />
-                <b className="leaf sheet first" />
-                <b className="leaf sheet second" />
-                <b className="leaf sheet third" />
-                <b className="leaf jacket">
-                  <BookMarked />
-                  <em>阅读手账</em>
-                </b>
-                <b className="ribbon" />
-              </i>
-              <em className="chapter-line">
-                {last ? "上一次，你停在了第 " + last.chapter + " 章" : "又一次，故事从这里开始。"}
-              </em>
-            </>
+            <NovelEntrance last={last} />
           )}
         </span>
       )}

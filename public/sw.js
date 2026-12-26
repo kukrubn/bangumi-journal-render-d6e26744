@@ -1,7 +1,7 @@
 // Only public shells, build assets, named illustrations and approved covers
 // may use Cache Storage. Private data lives in IndexedDB.
 const prefix = "bangumi-journal-shell-";
-const version = "1.5.1";
+const version = "1.5.2";
 const cacheName = prefix + version;
 const covers = "bangumi-journal-covers-v1";
 const fallback = "/offline.html";
@@ -202,7 +202,7 @@ self.addEventListener("fetch", (event) => {
     req.destination === "image" &&
     req.mode === "no-cors" &&
     ["https://lain.bgm.tv", "https://bgm.tv"].includes(url.origin) &&
-    /^\/pic\/cover\/[a-z]\/[\w/.-]+\.(jpg|jpeg|png|webp)$/i.test(url.pathname) &&
+    /^\/(?:r\/\d{1,4}\/)?pic\/cover\/[a-z]\/[\w/.-]+\.(jpg|jpeg|png|webp)$/i.test(url.pathname) &&
     (!url.search || /^\?v=\d+$/.test(url.search))
   ) {
     event.respondWith(cover(url.href));

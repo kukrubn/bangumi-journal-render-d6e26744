@@ -7,7 +7,7 @@ import { parseSubjectId, type SourceSubject, type SubjectPreview } from "@/lib/d
 import { title } from "@/lib/domain/library";
 import { request, message, type Saved } from "@/lib/client";
 import { Cover } from "./cover";
-type Page = { data: SubjectPreview[]; nextOffset: number | null };
+type Page = { data: SubjectPreview[]; nextOffset: number | null; fallback?: boolean };
 export function ImportDialog({
   existing,
   onClose,
@@ -76,6 +76,7 @@ export function ImportDialog({
         setPage({
           data: [...new Map([...page.data, ...next.data].map((s) => [s.id, s])).values()],
           nextOffset: next.nextOffset,
+          fallback: page.fallback || next.fallback,
         });
     } catch (e) {
       if (seq === generation.current) setError(message(e));
@@ -192,6 +193,9 @@ export function ImportDialog({
             )}
             {page && (
               <>
+                {page.fallback && (
+                  <p className="hint">正在使用 Bangumi 备用搜索，导入时会核对条目详情。</p>
+                )}
                 <ul className="candidates">{page.data.map((s) => candidate(s.id, s, s.date))}</ul>
                 {!page.data.length && (
                   <p className="hint">没有匹配的动画，可以尝试原名或条目 ID。</p>

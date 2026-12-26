@@ -822,154 +822,354 @@
     transform: rotate(-11deg);
   }
 }
-.entrance.novel {
-  background: radial-gradient(
-    ellipse at 50% 40%,
-    color-mix(in srgb, var(--deep), #ae8351 48%),
-    var(--deep) 76%
-  );
+.entrance.novel:not(.fast) {
+  --paper: #fff7e3;
+  --paper-edge: #d5be91;
+  --folio-ink: color-mix(in srgb, var(--deep) 78%, #584829);
+  background: var(--paper);
   animation-duration: 1.2s;
 }
+:root[data-theme="dark"] .entrance.novel:not(.fast) {
+  --paper: #e1cca6;
+  --paper-edge: #b29a74;
+}
 .entrance.novel .entry-scene {
-  perspective: 850px;
+  container-type: size;
 }
+/* The fixed spread meets all four edges throughout the transition. Only the
+   loose sheets move in perspective, never the spine or the paper underneath. */
 .bound-book {
-  position: absolute;
-  left: 50%;
-  top: 42%;
-  width: min(32vw, 10.6rem);
-  aspect-ratio: 0.74;
-  transform-style: preserve-3d;
-  animation: unfold 1.2s both;
-}
-@keyframes unfold {
-  0% {
-    transform: translate(-50%, -50%) scale(0.63) rotateX(39deg) rotateZ(-8deg);
-    opacity: 0.25;
-  }
-  22% {
-    opacity: 1;
-    transform: translate(-47%, -50%) rotateX(17deg);
-  }
-  65%,
-  85% {
-    transform: translate(0, -50%) rotateX(24deg);
-  }
-  100% {
-    transform: translate(0, -50%) scale(2.2) rotateX(5deg);
-  }
-}
-.bound-book .leaf {
+  display: block;
   position: absolute;
   inset: 0;
-  border-radius: 3px 8px 8px 3px;
-  transform-origin: left center;
-  box-shadow:
-    0 4px 0 #dcbd88,
-    0 7px 0 var(--deep),
-    0 12px 25px #180c0870;
-  background: linear-gradient(90deg, #997553, #f5dead 7%, #fff9e5 25%, #f9f1dc 97%, #ddc098);
+  perspective: clamp(850px, 145cqw, 2200px);
+  perspective-origin: 50% 41%;
+  transform-style: preserve-3d;
+  font-family: "Songti SC", "STSong", "SimSun", serif;
+  font-style: normal;
+  color: var(--folio-ink);
 }
-.bound-book .leaf:not(.jacket):after {
+.folio-page {
+  display: block;
+  position: absolute;
+  inset-block: 0;
+  width: 50%;
+  background:
+    linear-gradient(
+      var(--spine),
+      #2518077d,
+      #3c281335 2%,
+      #59401d17 6%,
+      transparent 16%,
+      #fff7db1a 66%,
+      #9273331a 97%,
+      #4c361a34
+    ),
+    radial-gradient(ellipse at 50% 15%, #ffffff52, transparent 76%),
+    repeating-linear-gradient(108deg, #b5986210 0 0.6px, transparent 0.7px 4px), var(--paper);
+  box-shadow: inset 0 1px 3px #865d251f;
+}
+.folio-page.verso {
+  --spine: 270deg;
+  left: 0;
+}
+.folio-page.recto {
+  --spine: 90deg;
+  left: 50%;
+}
+.folio-page::before,
+.folio-page::after {
   content: "";
   position: absolute;
-  inset: 13% 12%;
-  background: repeating-linear-gradient(#704b3450 0 1px, transparent 1px 8%);
-  mask-image: linear-gradient(110deg, #0008, #000);
+  pointer-events: none;
 }
-.bound-book .back {
-  transform: rotateY(-0.1deg);
+.folio-page::before {
+  inset: 4.7% 7%;
+  border: 1px solid color-mix(in srgb, var(--paper-edge) 82%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--paper-edge) 53%, transparent);
+  outline-offset: 3px;
+  border-radius: clamp(0.25rem, 1.4cqmin, 1.5rem);
 }
-.bound-book .last {
-  animation: turn 0.48s 0.45s both;
+.folio-page::after {
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 2.3%;
+  background: repeating-linear-gradient(90deg, #bd9e67 0 1px, #eeddbc 1px 3px);
+  opacity: 0.77;
 }
-.bound-book .sheet {
-  animation: turn 0.51s both;
+.folio-page.recto::after {
+  left: auto;
+  right: 0;
 }
-.sheet.first {
-  animation-delay: 0.4s;
-}
-.sheet.second {
-  animation-delay: 0.325s;
-}
-.sheet.third {
-  animation-delay: 0.26s;
-}
-.bound-book .jacket {
-  animation: turn 0.54s 0.17s both;
+.folio-opening {
+  position: absolute;
+  inset: 9% 12%;
   display: grid;
-  align-content: center;
   justify-items: center;
-  gap: 0.75rem;
-  color: #f9dda0;
-  border: 4px solid var(--deep);
-  outline: 1px solid #ecc98b;
-  outline-offset: -11px;
-  background: linear-gradient(90deg, #2010068c, transparent 13%, #fff1), var(--deep);
+  align-content: center;
+  gap: 3cqmin;
+  font-size: clamp(0.92rem, 3.2cqmin, 1.8rem);
+  letter-spacing: 0.29em;
+}
+.folio-opening svg {
+  width: min(35cqw, 54cqh);
+}
+.folio-print {
+  position: absolute;
+  inset: 19% 13% 12%;
+  background: repeating-linear-gradient(#886a431a 0 1px, transparent 1px 6.25%);
+}
+.folio-print::after {
+  content: "✧";
+  position: absolute;
+  inset-inline: 0;
+  bottom: 104%;
+  font-size: clamp(1rem, 4cqmin, 2rem);
+  background: linear-gradient(
+      90deg,
+      transparent,
+      #bd9b5e 36%,
+      transparent 36% 64%,
+      #bd9b5e 64%,
+      transparent
+    )
+    center/85% 1px no-repeat;
+  color: #b2873d;
+}
+.folio-print::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(#79532c33 0 1.4%, transparent 1.4% 6.25%);
+  clip-path: polygon(
+    9% 0,
+    100% 0,
+    100% 22%,
+    67% 22%,
+    67% 29%,
+    100% 29%,
+    100% 66%,
+    52% 66%,
+    52% 73%,
+    100% 73%,
+    100% 98%,
+    0 98%,
+    0 80%,
+    9% 80%,
+    9% 73%,
+    0 73%,
+    0 36%,
+    9% 36%,
+    9% 30%,
+    0 30%,
+    0 5%,
+    9% 5%
+  );
+}
+.folio-plate {
+  position: absolute;
+  inset: 13% 15% 20%;
+  border-radius: 50% 50% 2px 2px / 32% 32% 2px 2px;
+  outline: 1px solid #aa8346;
+  outline-offset: clamp(2px, 0.65cqmin, 7px);
+  box-shadow:
+    inset 0 0 0 1px #77563288,
+    inset 0 0 2rem #27120733;
+  background:
+    linear-gradient(#ffdc8c0d, #f7ddb411),
+    var(--novel) 68% center/cover;
+}
+.folio-plate::after {
+  content: "阅读手账";
+  position: absolute;
+  inset-inline: 0;
+  top: 105%;
+  text-align: center;
+  letter-spacing: 0.3em;
+  font-size: clamp(0.66rem, 2.35cqmin, 1.28rem);
+}
+.folio-title {
+  position: absolute;
+  inset: 15% 9% 10%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.55rem, 3.2cqmin, 1.5rem);
+}
+.folio-title svg {
+  width: clamp(1.5rem, 6cqmin, 3.25rem);
+  height: auto;
+  stroke: #9c6a24;
+  stroke-width: 1.2;
+}
+.folio-title em {
+  letter-spacing: 0.13em;
+  padding-inline-start: 0.13em;
   font:
-    700 clamp(0.9rem, 1.6vw, 1.26rem) SimSun,
+    700 clamp(1.45rem, 6.15cqmin, 4.3rem) / 1.33 "Songti SC",
+    "STSong",
+    "SimSun",
     serif;
-  backface-visibility: hidden;
 }
-.bound-book em {
-  font-style: normal;
-  letter-spacing: 0.12em;
+.folio-title .chapter-line {
+  min-width: 70%;
+  position: relative;
+  font-size: clamp(0.72rem, 2.6cqmin, 1.25rem);
+  letter-spacing: 0.05em;
+  padding-top: 1em;
+  background: linear-gradient(90deg, transparent, #a77b32, transparent) center top/100% 1px
+    no-repeat;
 }
-@keyframes turn {
-  0% {
-    transform: rotateY(-1deg);
-  }
-  53% {
-    transform: rotateY(-95deg) skewY(-6deg);
-    filter: brightness(0.84);
-  }
-  100% {
-    transform: rotateY(-175deg);
-  }
-}
-.ribbon {
+.folio-title .chapter-line::before {
+  content: "";
   position: absolute;
-  top: 65%;
-  height: 43%;
-  left: 75%;
-  width: 8%;
-  background: #ae3f36;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 84%, 0 100%);
+  left: 50%;
+  top: 0;
+  width: 0.44em;
+  aspect-ratio: 1;
+  background: #bb8e50;
+  box-shadow: 0 0 0 0.25em var(--paper);
+  transform: translate(-50%, -50%) rotate(45deg);
 }
-.dust {
-  background-image:
-    radial-gradient(#ffde96 1px, transparent 2px), radial-gradient(#fff4d2aa 1px, transparent 2px);
-  background-size:
-    73px 98px,
-    130px 89px;
-  animation: glimmer 1.2s linear both;
-}
-@keyframes glimmer {
-  to {
-    background-position:
-      27px -76px,
-      -7px -45px;
-  }
-}
-.chapter-line {
+.folio-ribbon {
   position: absolute;
-  bottom: 9%;
+  right: 14%;
+  top: 0;
+  width: clamp(0.85rem, 3.2cqw, 2.3rem);
+  height: 23%;
+  background: linear-gradient(90deg, #661c20, #a03935 7%, #d75848 26%, #a2312d 80%, #6d2425);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 86%, 0 100%);
+}
+.folio-ribbon::after {
+  content: "✦";
+  position: absolute;
   left: 0;
   right: 0;
-  color: #fff5d9;
-  letter-spacing: 0.12em;
-  font-style: normal;
-  font-family: SimSun, serif;
-  animation: phrase 0.3s 0.55s both;
+  bottom: 20%;
+  font-size: clamp(0.65rem, 1.85cqmin, 1.2rem);
+  color: #ffe4a3;
 }
-@keyframes phrase {
-  0% {
-    opacity: 0;
-    transform: translateY(6px);
+@container (aspect-ratio < 1) {
+  .folio-title em {
+    writing-mode: vertical-rl;
+    font-size: clamp(1.75rem, 8.2cqw, 3.15rem);
+    letter-spacing: 0.18em;
   }
-  100% {
-    opacity: 1;
-    transform: none;
+  .folio-plate {
+    inset: 15% 14% 19%;
+  }
+  .folio-plate::after {
+    top: 107%;
+  }
+}
+.folio-sheet {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 12.5%;
+  height: 100%;
+  transform-style: preserve-3d;
+  --page-delay: 0ms;
+}
+.folio-sheet:nth-child(4) {
+  --page-delay: 115ms;
+}
+.folio-sheet:nth-child(5) {
+  --page-delay: 235ms;
+}
+.folio-fold {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  animation: folio-turn 615ms var(--page-delay) linear both;
+}
+.folio-fold .folio-fold {
+  left: 100%;
+  width: 100%;
+  animation-name: folio-bend;
+}
+.folio-face {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(-0.7px);
+  backface-visibility: hidden;
+}
+.folio-face.reverse {
+  transform: rotateY(180deg);
+}
+.folio-face > .folio-page {
+  width: 400%;
+}
+.folio-face > .folio-page::after {
+  inset: 0;
+  width: 100%;
+  background: linear-gradient(
+    var(--spine),
+    #543314,
+    #bc8b47a3 30%,
+    #fff4d2a8 64%,
+    #fffff3 83%,
+    #c49354c9
+  );
+  animation: folio-shade 615ms var(--page-delay) linear both;
+}
+@keyframes folio-turn {
+  from {
+    transform: rotateY(0) skewY(0);
+  }
+  14% {
+    transform: rotateY(-20deg) skewY(-1deg);
+  }
+  32% {
+    transform: rotateY(-66deg) skewY(-3deg);
+  }
+  51% {
+    transform: rotateY(-120deg) skewY(-4deg);
+  }
+  74% {
+    transform: rotateY(-161deg) skewY(-1deg);
+  }
+  92% {
+    transform: rotateY(-178deg) skewY(0);
+  }
+  to {
+    transform: rotateY(-180deg) skewY(0);
+  }
+}
+@keyframes folio-bend {
+  from,
+  to {
+    transform: rotateY(0);
+  }
+  14% {
+    transform: rotateY(5deg);
+  }
+  40% {
+    transform: rotateY(13deg);
+  }
+  55% {
+    transform: rotateY(12deg);
+  }
+  75% {
+    transform: rotateY(6deg);
+  }
+  92% {
+    transform: rotateY(0.6deg);
+  }
+}
+@keyframes folio-shade {
+  from,
+  to {
+    opacity: 0;
+  }
+  32%,
+  62% {
+    opacity: 0.34;
+  }
+  80% {
+    opacity: 0.13;
   }
 }
 @media (max-width: 820px) {

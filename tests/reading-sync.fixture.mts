@@ -185,6 +185,70 @@ export async function checkReadingSync(desktop: Page, mobile: Page, admin: Page)
     assert.deepEqual(after.shelf.entries, initial.shelf.entries);
     assert.deepEqual(after.shelf.organizer?.series, initial.shelf.organizer?.series);
     assert.deepEqual(after.shelf.organizer?.reminders, initial.shelf.organizer?.reminders);
+
+    // Restore a failed v1.4 create without making users discard their only local copy.
+    const title = "妹妹人生",
+      url = "https://neodb.social/book/31VMWPxMud2vQfpVcDZq72";
+    const seed = {
+      title,
+      original: "いもーとらいふ",
+      author: "入間人間",
+      format: "other",
+      cover:
+        "https://neodb.social/m/item/bangumi/2025/11/24/d87cda1a-1a0d-4280-9c4f-918495759df0.jpg",
+      url,
+      tags: [],
+    };
+    await desktop.route(
+      "**/api/guest/catalog/books?*",
+      async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        assert.equal(params.get("q"), title);
+        assert.equal(params.get("provider"), "neodb");
+        await route.fulfill({
+          json: { items: [{ url, seed, label: "图书 · 2016" }], more: false },
+        });
+      },
+      { times: 1 },
+    );
+    let originalId: string | undefined;
+    await desktop.route("**/api/library/sync*", async (route) => {
+      const req = route.request();
+      if (req.method() === "POST" && req.postDataJSON()?.action?.book?.title === title) {
+        const action = req.postDataJSON().action;
+        if (!originalId) {
+          originalId = action.id;
+          await route.fulfill({
+            status: 422,
+            json: { error: "提交的数据不符合数据库约束，请检查字段" },
+          });
+          return;
+        }
+        assert.equal(action.id, originalId);
+      }
+      await route.fallback();
+    });
+    await button(desktop, "搜索导入").click();
+    await button(desktop, "NeoDB").click();
+    await editor.getByLabel("书名、ID 或链接").fill(title);
+    await editor.getByRole("button", { name: "搜索", exact: true }).click();
+    await button(desktop, "选择 " + title).click();
+    await button(desktop, "保存小说").click();
+    await button(desktop, "重试导入").waitFor();
+    assert.equal((await full(mobile)).books.length, 0);
+    await desktop.reload();
+    await button(desktop, "重试导入").click();
+    await desktop.getByRole("article", { name: title, exact: true }).waitFor();
+    await status(desktop);
+    const imported = (await full(mobile)).books;
+    assert.equal(imported.length, 1);
+    assert.equal(imported[0].revision, originalId);
+    for (const k of ["title", "original", "author", "cover", "url"] as const)
+      assert.equal(imported[0][k], seed[k]);
+    await button(desktop, "编辑 " + title).click();
+    await editor.getByRole("button", { name: "删除", exact: true }).click();
+    await save("确认删除");
+    assert.deepEqual((await full(mobile)).books, []);
   } finally {
     await mobile.context().setOffline(false);
   }

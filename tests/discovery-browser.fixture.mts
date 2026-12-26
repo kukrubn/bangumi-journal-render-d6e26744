@@ -35,6 +35,7 @@ export async function checkDiscovery(page: Page) {
   const items = raw.map((r) => discoveryDetail(r, r.id));
   const imported: number[] = [];
   let sentIdentity = false;
+  let unavailable = true;
   const mock = async (route: Route) => {
     const request = route.request();
     const { pathname, searchParams } = new URL(request.url());
@@ -46,6 +47,21 @@ export async function checkDiscovery(page: Page) {
         return route.fulfill({ json });
       }
       const [year, quarter] = ["year", "quarter"].map((k) => Number(searchParams.get(k)));
+      if (year === 2025 && quarter === 2) {
+        const month = Number(searchParams.get("month") ?? 4);
+        if (month === 4 && unavailable)
+          return route.fulfill({ status: 502, json: { error: "目录超时" } });
+        const next = month === 6 ? null : { year, quarter, month: month + 1, offset: 0 };
+        const json =
+          month === 5
+            ? {
+                data: [{ ...items[1], date: "2025-05-01" }],
+                next,
+                cachedAt: Date.parse("2025-05-01T00:00Z"),
+              }
+            : { data: [], next };
+        return route.fulfill({ json });
+      }
       if (year !== 2025 || quarter !== 1) return route.fulfill({ json: { data: [], next: null } });
       const json = searchParams.has("month")
         ? { data: items, next: null }
@@ -113,6 +129,15 @@ export async function checkDiscovery(page: Page) {
     await open();
     assert.equal(await grid.getByRole("button", { name: /^已收藏/ }).count(), 2);
     assert.equal(await grid.getByRole("button", { name: /^(想看|在看) / }).count(), 0);
+    await choose("季度", "2");
+    await dialog.getByText(/4 月目录未加载完整/).waitFor();
+    await dialog.getByText(/部分结果来自.*缓存/).waitFor();
+    assert.equal(await grid.locator("li").count(), 1);
+    assert.equal(await grid.locator("strong").first().textContent(), "云上之春");
+    unavailable = false;
+    await button("重试").click();
+    await button("刷新目录").waitFor();
+    assert.equal(await dialog.getByText(/目录未加载完整/).count(), 0);
     assert.deepEqual(imported, [131, 132]);
     assert.equal(sentIdentity, false);
     await button("关闭").click();

@@ -6,8 +6,10 @@ import {
   seasonPage,
   seasonQuery,
   selectSeason,
+  smallPageSize,
 } from "../src/lib/domain/discovery.ts";
 import { AppError } from "../src/lib/domain/library.ts";
+import { seasonLoader } from "../src/lib/server/discovery-pages.ts";
 
 const first = { year: 2025, quarter: 1, month: 1, offset: 0 };
 const raw = {
@@ -93,4 +95,99 @@ test("quarter ranking and combined filters are independent of the page order", (
   assert.deepEqual(selectSeason(list, "heat", "科幻", "Studio A"), [one]);
   assert.equal(selectSeason(list, "score", "奇幻", "Studio C").length, 0);
   assert.equal(list[0], one);
+});
+
+test("recover a slow monthly page at the same offset and advance by unfiltered rows", async () => {
+  const paths: string[] = [];
+  const load = seasonLoader(async (path) => {
+    paths.push(path);
+    if (paths.length === 1) throw new AppError(502, "timeout");
+    const query = new URLSearchParams(path.split("?")[1]);
+    const offset = Number(query.get("offset"));
+    const limit = Number(query.get("limit"));
+    const data = Array.from({ length: limit }, (_, i) => ({
+      ...raw,
+      id: offset + i + 1,
+      nsfw: i === 0,
+      date: i === 1 ? "2025-02-03" : raw.date,
+    }));
+    return { offset, limit, total: 2 * pageSize + smallPageSize, data };
+  });
+  const query = { ...first, offset: pageSize };
+  const [a, b] = await Promise.all([load(query), load(query)]);
+  assert.equal(a, b);
+  assert.equal(paths.length, 2);
+  assert.match(paths[0], /type=2&year=2025&month=1&limit=40&offset=40&sort=date$/);
+  assert.equal(paths[1], paths[0].replace("limit=40", "limit=20"));
+  assert.equal(a.data.length, smallPageSize - 2);
+  assert.equal(a.next?.offset, pageSize + smallPageSize);
+  assert.deepEqual(seasonQuery(new URLSearchParams("year=2025&quarter=1&offset=60")), a.next);
+  const rest = await load(a.next!);
+  assert.equal(rest.data[0].id, pageSize + smallPageSize + 3);
+  assert.deepEqual(rest.next, { ...first, month: 2 });
+});
+
+test("malformed and incomplete pages are not cached as empty results", async () => {
+  for (const broken of [
+    { data: [null, {}] },
+    { data: [], total: 1 },
+    { data: [raw], total: 100 },
+    { data: [raw], total: "bad" },
+    { data: [raw], total: 0 },
+    { data: [], limit: -1 },
+  ])
+    assert.throws(() => seasonPage(broken, first), AppError);
+  const limited = Array.from({ length: smallPageSize }, (_, i) => ({ ...raw, id: i + 1 }));
+  assert.equal(
+    seasonPage({ data: limited, limit: smallPageSize, total: 60 }, first).next?.offset,
+    smallPageSize,
+  );
+  let ready = false;
+  const load = seasonLoader(async () => (ready ? { data: [raw] } : { data: [], total: 30 }));
+  await assert.rejects(load(first), { status: 502 });
+  ready = true;
+  assert.equal((await load(first)).data[0].id, raw.id);
+});
+
+test("only a recent, nonempty, exact page may be reused on 502; respect rate limits and expiry", async () => {
+  const saved = Date.parse("2025-01-16T00:00Z");
+  let now = saved,
+    status = 0,
+    calls = 0;
+  const load = seasonLoader(
+    async () => {
+      calls++;
+      if (status) throw new AppError(status, "unavailable");
+      return { data: [raw] };
+    },
+    () => now,
+  );
+  const firstPage = await load(first);
+  assert.equal(await load(first), firstPage);
+  assert.equal(calls, 1);
+  now += 16 * 60_000;
+  status = 429;
+  await assert.rejects(load(first), { status: 429 });
+  assert.equal(calls, 2);
+  status = 502;
+  assert.deepEqual(await load(first), { ...firstPage, cachedAt: saved });
+  for (const q of [
+    { ...first, month: 2 },
+    { ...first, year: 2024 },
+    { ...first, offset: smallPageSize },
+  ])
+    await assert.rejects(load(q), { status: 502 });
+  now += 24 * 3600_000;
+  await assert.rejects(load(first), { status: 502 });
+  const empty = seasonLoader(
+    async () => {
+      if (now > 1) throw new AppError(502, "down");
+      return { data: [], total: 0 };
+    },
+    () => now,
+  );
+  now = 1;
+  assert.deepEqual((await empty(first)).data, []);
+  now += 16 * 60_000;
+  await assert.rejects(empty(first), { status: 502 });
 });

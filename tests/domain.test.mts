@@ -105,6 +105,8 @@ test("只接受官方条目路径和可存入 integer 的正 ID", () => {
     253,
     "253",
     "bgm.tv/subject/253",
+    "https://chii.in/subject/253/ep?sort=1",
+    "https://bangumi.tv/subject/253/characters/",
     "https://bangumi.tv/subject/253/?x=1",
     "https://chii.in/subject/253#ep",
   ])
@@ -115,6 +117,7 @@ test("只接受官方条目路径和可存入 integer 的正 ID", () => {
     "2147483648",
     "https://bgm.tv.example.com/subject/253",
     "https://bgm.tv/ep/253",
+    "https://bgm.tv/subject/253/unknown/42",
     "https://x@bgm.tv/subject/253",
   ])
     assert.throws(() => parseSubjectId(v));

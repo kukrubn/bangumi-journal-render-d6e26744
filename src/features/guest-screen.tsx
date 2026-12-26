@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { WorkspaceFrame } from "@/components/workspace-frame";
+import { ExitButton, WorkspaceFrame } from "@/components/workspace-frame";
 import { RoomSettings } from "./media-room";
 import { AppearanceSettings } from "@/components/appearance-controls";
 import { message, request } from "@/lib/client";
@@ -105,9 +105,7 @@ export function GuestSettings() {
           <h2>本机片单</h2>
           <ProfilePanel />
           <p>片单仅保存在当前浏览器或 App。清除网站数据或卸载前，请先导出 JSON 备份。</p>
-          <button type="button" className="btn neutral guest-switch" onClick={leaveGuest}>
-            切换到云端账号
-          </button>
+          <ExitButton guest expanded onConfirm={leaveGuest} />
         </section>
         <AppearanceSettings />
         <RoomSettings />

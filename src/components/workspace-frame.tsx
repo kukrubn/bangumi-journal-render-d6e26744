@@ -1,12 +1,13 @@
 "use client";
-import { SyncNotice, useCloud, useNav } from "@/features/cloud";
+import { SyncNotice, useCloud, useCloudState, useNav } from "@/features/cloud";
 import { Archive, CalendarDays, ChartColumn, Settings, LogOut } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Brand } from "./brand";
 import { ThemeToggle } from "./theme-toggle";
 import { request, message } from "@/lib/client";
 import { Identity } from "@/features/account-panel";
 import { leaveGuest } from "@/lib/guest-mode";
+import { Modal } from "./ui/dialog";
 
 const pages = [
   { view: "library", name: "兴趣空间", short: "首页", icon: Archive },
@@ -69,6 +70,82 @@ export function WorkspaceNav({
     </nav>
   );
 }
+export function ExitButton({
+  guest,
+  expanded = false,
+  onConfirm,
+}: {
+  guest: boolean;
+  expanded?: boolean;
+  onConfirm: () => void | Promise<void>;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const cancelId = useId();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pending = useCloudState()?.pending.length ?? 0;
+  const label = guest ? "切换到云端账号" : "退出登录";
+  function close() {
+    setOpen(false);
+    requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
+  }
+  async function confirm() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onConfirm();
+    } finally {
+      setBusy(false);
+      close();
+    }
+  }
+  return (
+    <>
+      <button
+        type="button"
+        ref={trigger}
+        className={expanded ? "btn neutral guest-switch" : "icon-btn"}
+        disabled={busy}
+        onClick={() => setOpen(true)}
+        title={label}
+        aria-label={label}
+        aria-haspopup="dialog"
+      >
+        {expanded ? label : <LogOut size={18} />}
+      </button>
+      {open && (
+        <Modal
+          title={label + "？"}
+          description={
+            guest
+              ? "本机片单会保留在这台设备上，不会自动同步到云端。"
+              : pending
+                ? "还有 " + pending + " 项修改未同步。建议同步完成后再退出，以免丢失这些修改。"
+                : "已同步的记录会保留在云端。下次使用此账号时需要重新登录。"
+          }
+          initialFocusId={cancelId}
+          onClose={close}
+          busy={busy}
+        >
+          <footer className="modal-body flex flex-wrap justify-end gap-3">
+            <button id={cancelId} className="btn neutral" type="button" onClick={close} disabled={busy}>
+              取消
+            </button>
+            <button
+              className={guest ? "btn primary" : "btn danger"}
+              type="button"
+              onClick={confirm}
+              disabled={busy}
+            >
+              {busy ? "正在处理…" : guest ? "确认切换" : "确认退出"}
+            </button>
+          </footer>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 export function WorkspaceHeader({
   email,
   guest,
@@ -80,25 +157,17 @@ export function WorkspaceHeader({
   onError: (error: string) => void;
   unconfirmed?: boolean;
 }) {
-  const [busy, setBusy] = useState(false);
   const cloud = useCloud();
   async function logout() {
-    if (guest) {
-      leaveGuest();
-      return;
-    }
-    setBusy(true);
     try {
       if (cloud) {
         await cloud.engine.logout();
-        setBusy(false);
         return;
       }
       await request("/api/auth/logout", "POST", {});
       window.location.replace("/login");
     } catch (e) {
       onError(message(e));
-      setBusy(false);
     }
   }
   return (
@@ -108,15 +177,7 @@ export function WorkspaceHeader({
         <div className="header-tools">
           <Identity guest={guest} email={email} unconfirmed={unconfirmed} />
           <ThemeToggle />
-          <button
-            className="icon-btn"
-            disabled={busy}
-            onClick={logout}
-            title={guest ? "切换到云端账号" : "退出登录"}
-            aria-label={guest ? "切换到云端账号" : "退出登录"}
-          >
-            <LogOut size={18} />
-          </button>
+          <ExitButton guest={guest} onConfirm={guest ? leaveGuest : logout} />
         </div>
       </div>
     </header>

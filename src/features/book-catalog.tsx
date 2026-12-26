@@ -250,6 +250,12 @@ export function BookCatalog({
                   "。" +
                   (results.more ? "试试加载下一页。" : "可更换来源或手动添加。")}
             </p>
+            {results.fallback && (
+              <p className="bc-hint">
+                Bangumi 主搜索暂不可用。备用搜索只展示前几项中已核实类别的作品，也可以直接输入条目
+                ID。
+              </p>
+            )}
             <ul className="bc-results">
               {results.items.map((hit) => {
                 const book = hit.seed;

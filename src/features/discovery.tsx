@@ -44,32 +44,45 @@ function useSeason(year: number, quarter: number) {
   const [items, setItems] = useState<DiscoveryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [cachedAt, setCachedAt] = useState<number>();
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!year) return;
     const controller = new AbortController();
     setItems([]);
     setError("");
+    setCachedAt(undefined);
     setLoading(true);
     const timer = setTimeout(async () => {
       const byId = new Map<number, DiscoveryItem>();
-      let query = "year=" + year + "&quarter=" + quarter;
+      const season = "year=" + year + "&quarter=" + quarter;
+      const incomplete: number[] = [];
+      let query = season;
+      let month = quarter * 3 - 2;
       try {
-        // Each response covers up to 100 shows. Render early results while
-        // fetching the rest of the quarter, respecting the upstream request budget.
+        // Each month has an independent cursor. If one is unavailable, keep
+        // the cards we already have and try the other months of this quarter.
         while (query) {
-          const { data, next }: SeasonPage = await catalog(query, controller.signal);
+          let page: SeasonPage;
+          try {
+            page = await catalog(query, controller.signal);
+          } catch (e) {
+            if (controller.signal.aborted) return;
+            if (!(e instanceof AppError) || e.status !== 502) throw e;
+            incomplete.push(month);
+            setError(incomplete.join("、") + " 月目录未加载完整。" + message(e));
+            month++;
+            query = month <= quarter * 3 ? season + "&month=" + month : "";
+            continue;
+          }
           if (controller.signal.aborted) return;
+          const { data, next, cachedAt } = page;
+          if (cachedAt !== undefined) setCachedAt((at) => Math.min(at ?? cachedAt, cachedAt));
           for (const item of data) byId.set(item.id, item);
           setItems(Array.from(byId.values()));
-          query = next
-            ? new URLSearchParams({
-                year: String(next.year),
-                quarter: String(next.quarter),
-                month: String(next.month),
-                offset: String(next.offset),
-              }).toString()
-            : "";
+          if (!next) break;
+          month = next.month;
+          query = season + "&month=" + month + "&offset=" + next.offset;
         }
       } catch (e) {
         if (!controller.signal.aborted) setError(message(e));
@@ -82,7 +95,7 @@ function useSeason(year: number, quarter: number) {
       controller.abort();
     };
   }, [year, quarter, retry]);
-  return { items, loading, error, reload: () => setRetry((n) => n + 1) };
+  return { items, loading, error, cachedAt, reload: () => setRetry((n) => n + 1) };
 }
 
 function options(items: DiscoveryItem[], field: "studios" | "genres") {
@@ -201,7 +214,7 @@ export function Discovery({ entries, initialId, collect, close, openEntry }: Pro
   const [failed, setFailed] = useState<{ id: number; reason: string }>();
   const lastCard = useRef<HTMLButtonElement | null>(null);
   const back = useRef<HTMLButtonElement>(null);
-  const { items, loading, error, reload } = useSeason(initialId ? 0 : year, quarter);
+  const { items, loading, error, cachedAt, reload } = useSeason(initialId ? 0 : year, quarter);
   const known = useMemo(() => new Map(entries.map((e) => [e.bangumi_id, e])), [entries]);
   const genres = useMemo(() => options(items, "genres"), [items]);
   const studios = useMemo(() => options(items, "studios"), [items]);
@@ -379,6 +392,17 @@ export function Discovery({ entries, initialId, collect, close, openEntry }: Pro
                 </button>
               )}
             </div>
+            {cachedAt !== undefined && (
+              <p className="hint" role="status">
+                Bangumi 暂时不稳定，部分结果来自 {new Date(cachedAt).toLocaleString("zh-CN")}{" "}
+                的缓存。{" "}
+                {!loading && !error && (
+                  <button type="button" className="text-button" onClick={reload}>
+                    刷新目录
+                  </button>
+                )}
+              </p>
+            )}
             {error && <Retry error={error} reload={reload} />}
             {!loading && !error && !results.length && (
               <p className="hint">
