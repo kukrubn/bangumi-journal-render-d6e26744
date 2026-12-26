@@ -169,6 +169,8 @@ export type Database = {
     };
     Views: { [_ in never]: never };
     Functions: {
+      read_shelf_changes: { Args: { p_since: number | null }; Returns: Json };
+      apply_shelf_action: { Args: { p_action: Json; p_since: number | null }; Returns: Json };
       backup_snapshot: { Args: Record<never, never>; Returns: Json };
       restore_backup: { Args: { p_changes: Json; p_revision: string }; Returns: number };
       apply_collection_page: {

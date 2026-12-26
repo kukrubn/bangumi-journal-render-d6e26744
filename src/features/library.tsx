@@ -45,6 +45,9 @@ import { EntryEditor } from "./entry-editor";
 import { ImportDialog } from "./import-dialog";
 import { DecisionDialog } from "./decision-dialog";
 import { EpisodeDetails, RecordDialog, type Recording } from "./episodes";
+import { SyncNotice, useCloud } from "./cloud";
+import { finished, type ProgressSnapshot } from "@/lib/domain/shelf-sync";
+import { WindowedGrid } from "./windowed-grid";
 
 type Dialog =
   | { type: "new" | "import" }
@@ -52,8 +55,8 @@ type Dialog =
   | { type: "episodes"; entry: Entry }
   | { type: "record"; options: Recording }
   | { type: "journal"; entry: Entry; links?: boolean; noteId?: string; episode?: number };
-type ProgressUndo = { entryId: string; requestId: string };
-type Notice = { text: string; undo?: ProgressUndo; review?: Entry };
+type ProgressUndo = { entryId: string; requestId: string; version?: number; before?: ProgressSnapshot };
+type Notice = { text: string; undo?: ProgressUndo; review?: Entry; conflict?: boolean };
 const groups = { all: "全部番剧", ...watchLabels };
 const icons = {
   all: LayoutGrid,
@@ -72,14 +75,29 @@ type Props = {
   ownerId: string;
   email: string;
   guest?: boolean;
+  pauseSchedule?: boolean;
+  progressConflict?: string;
 };
-export function Library({ initial, initialIndex, initialDay, view, ownerId, email, guest = false }: Props) {
-  const [index, setIndex] = useState(initialIndex);
+export function Library({
+  initial,
+  initialIndex,
+  initialDay,
+  view,
+  ownerId,
+  email,
+  guest = false,
+  pauseSchedule = false,
+  progressConflict,
+}: Props) {
+  const cloud = useCloud();
+  const [localIndex, setIndex] = useState(initialIndex);
+  const index = cloud ? initialIndex : localIndex;
   const [today, setToday] = useState(initialDay);
   const [facets, setFacets] = useState(emptyFacets);
-  const [entries, setEntries] = useState(initial),
+  const [localEntries, setEntries] = useState(initial),
     [filter, setFilter] = useState<Filter>("all"),
     [query, setQuery] = useState("");
+  const entries = cloud ? initial : localEntries;
   const [sort, setSort] = useState("recent"),
     [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState<Set<string>>(new Set()),
@@ -115,6 +133,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
     } catch {}
   }
   const refresh = useCallback(async () => {
+    if (cloud) return cloud.engine.refresh();
     const seq = ++readSeq.current,
       epoch = mutation.current;
     try {
@@ -128,17 +147,22 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
     } catch (e) {
       if (seq === readSeq.current) setWarning(message(e));
     }
-  }, []);
-  const schedule = useScheduleSync(entries, guest || !!dialog || busy.size > 0, refresh);
+  }, [cloud]);
+  const schedule = useScheduleSync(
+    entries,
+    guest || pauseSchedule || !!dialog || busy.size > 0,
+    refresh,
+  );
   async function journalChanged() {
     mutation.current++;
     await refresh();
   }
   useEffect(() => {
     const visible = () => {
-      if (document.visibilityState === "visible") void refresh();
+      if (document.visibilityState !== "visible") return;
+      if (cloud) setToday(shanghaiDay());
+      else void refresh();
     };
-    visible();
     window.addEventListener("focus", visible);
     document.addEventListener("visibilitychange", visible);
     window.addEventListener("online", visible);
@@ -149,30 +173,46 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
       document.removeEventListener("visibilitychange", visible);
       window.removeEventListener("online", visible);
     };
-  }, [refresh]);
+  }, [refresh, cloud]);
+  useEffect(() => {
+    if (!progressConflict) {
+      setNotice((n) => (n?.conflict ? null : n));
+      return;
+    }
+    setDialog((d) => (d?.type === "complete" && d.entry.id === progressConflict ? null : d));
+    setNotice({ text: "这次观看记录未同步，请核对云端进度", conflict: true });
+  }, [progressConflict]);
   useEffect(() => {
     if (!notice || dialog) return;
     const t = setTimeout(() => setNotice(null), notice.undo || notice.review ? 10_000 : 4200);
     return () => clearTimeout(t);
   }, [notice, dialog]);
-  function accept(result: Saved, text: string, close: boolean) {
+  function accept(result: Saved, text: string, close: boolean, before?: ProgressSnapshot) {
     mutation.current++;
     const old = latest.current.find((e) => e.id === result.entry.id);
     if (old && old.version > result.entry.version) {
       if (close) setDialog(null);
       return;
     }
-    setEntries((rows) => {
-      const current = rows.find((e) => e.id === result.entry.id);
-      if (current && current.version > result.entry.version) return rows;
-      return [result.entry, ...rows.filter((e) => e.id !== result.entry.id)];
-    });
+    if (!cloud)
+      setEntries((rows) => {
+        const current = rows.find((e) => e.id === result.entry.id);
+        if (current && current.version > result.entry.version) return rows;
+        return [result.entry, ...rows.filter((e) => e.id !== result.entry.id)];
+      });
     if (result.suggestCompletion) setDialog({ type: "complete", entry: result.entry });
     else if (close) setDialog(null);
     setNotice({
       text,
       review: result.advanced && (!result.replayed || result.undoRequestId) ? result.entry : undefined,
-      undo: result.undoRequestId ? { entryId: result.entry.id, requestId: result.undoRequestId } : undefined,
+      undo: result.undoRequestId
+        ? {
+            entryId: result.entry.id,
+            requestId: result.undoRequestId,
+            version: result.entry.version,
+            before,
+          }
+        : undefined,
     });
     setWarning("");
   }
@@ -182,27 +222,46 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
       setDialog(null);
       return;
     }
-    setDialog({ type:"record", options });
+    setDialog({ type: "record", options });
   }
   function write(entry: Entry, episode: number, noteId?: string) {
     setNotice(null);
-    setDialog({ type:"journal", entry, episode: noteId ? undefined : episode, noteId });
+    setDialog({ type: "journal", entry, episode: noteId ? undefined : episode, noteId });
   }
   async function plus(entry: Entry) {
     if (inFlight.current.has(entry.id)) return;
     inFlight.current.add(entry.id);
     setBusy(new Set(inFlight.current));
     const token = pendingRef.current[entry.id] || operationId();
-    remember(entry.id, token);
+    const queued = cloud && !pendingRef.current[entry.id];
+    if (!queued) remember(entry.id, token);
     try {
-      const result = await request<Saved>("/api/library/" + entry.id + "/progress", "POST", {
-        requestId: token,
-      });
-      remember(entry.id);
+      const next = queued
+        ? await cloud.engine.enqueue({
+            kind: "progress",
+            entryId: entry.id,
+            version: entry.version,
+            id: token,
+            at: new Date().toISOString(),
+          })
+        : null;
+      const result: Saved = next
+        ? {
+            entry: next.entry,
+            advanced: true,
+            suggestCompletion: finished(next.entry),
+            undoRequestId: token,
+          }
+        : await request<Saved>("/api/library/" + entry.id + "/progress", "POST", {
+            requestId: token,
+          });
+      if (!queued) remember(entry.id);
       accept(
         result,
         result.advanced
-          ? "《" + title(result.entry) + "》当前看到第 " +
+          ? "《" +
+              title(result.entry) +
+              "》当前看到第 " +
               result.entry.watched_episodes +
               " 集" +
               (entry.watch_status === "planned" && result.entry.watch_status === "watching"
@@ -210,11 +269,21 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
                 : "")
           : "已达到当前总集数",
         dialog?.type === "episodes",
+        queued
+          ? {
+              watch_status: entry.watch_status,
+              watched_episodes: entry.watched_episodes,
+              last_watched_at: entry.last_watched_at,
+            }
+          : undefined,
       );
-      void refresh();
+      if (!queued) void refresh();
     } catch (e) {
       if (e instanceof AppError && [400, 403, 404, 422].includes(e.status)) remember(entry.id);
-      setDialog(current => current?.type === "episodes" && current.entry.id === entry.id ? null : current);
+      if (e instanceof AppError && [404, 409].includes(e.status)) void refresh();
+      setDialog((current) =>
+        current?.type === "episodes" && current.entry.id === entry.id ? null : current,
+      );
       setWarning(
         message(e) + (pendingRef.current[entry.id] ? "。点击卡片上的重试可确认这次进度。" : ""),
       );
@@ -229,16 +298,35 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
     inFlight.current.add(entryId);
     setBusy(new Set(inFlight.current));
     try {
-      const result = await request<Saved>("/api/library/" + entryId + "/progress", "DELETE", { requestId });
-      const restored = result.entry.watch_status === "planned"
-        ? "已回到想看"
-        : "已看 " + result.entry.watched_episodes + " 集";
+      const predicted =
+        cloud && undo.before && undo.version
+          ? await cloud.engine.enqueue({
+              kind: "undo",
+              id: operationId(),
+              entryId,
+              at: new Date().toISOString(),
+              requestId,
+              before: undo.before,
+              version: undo.version,
+            })
+          : null;
+      const result =
+        predicted ??
+        (await request<Saved>("/api/library/" + entryId + "/progress", "DELETE", { requestId }));
+      const restored =
+        result.entry.watch_status === "planned"
+          ? "已回到想看"
+          : "已看 " + result.entry.watched_episodes + " 集";
       accept(result, "已撤销这次 +1，" + restored, false);
-      void refresh();
-      setDialog((current) => current?.type === "complete" && current.entry.id === entryId ? null : current);
+      if (!predicted) void refresh();
+      setDialog((current) =>
+        current?.type === "complete" && current.entry.id === entryId ? null : current,
+      );
     } catch (e) {
       if (e instanceof AppError && [404, 409].includes(e.status)) {
-        setDialog((current) => current?.type === "complete" && current.entry.id === entryId ? null : current);
+        setDialog((current) =>
+          current?.type === "complete" && current.entry.id === entryId ? null : current,
+        );
         await refresh();
         setNotice({ text: message(e) });
       } else {
@@ -273,14 +361,14 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
   function openJournal(entry: Entry, noteId?: string) {
     setDialog({ type: "journal", entry, noteId });
   }
-  const existing = new Set(entries.flatMap((e) => (e.bangumi_id ? [e.bangumi_id] : [])));
+  const existing = useMemo(
+    () => new Set(entries.flatMap((e) => (e.bangumi_id ? [e.bangumi_id] : []))),
+    [entries],
+  );
   function newEntry(s: Saved) {
+    cloud?.engine.confirmed(s.entry);
     clearFilters();
-    accept(
-      s,
-      s.created === false ? "已核对并刷新条目资料" : "已保存《" + title(s.entry) + "》",
-      true,
-    );
+    accept(s, s.created === false ? "已核对并刷新条目资料" : "已保存《" + title(s.entry) + "》", true);
   }
   const groupButtons = (Object.keys(groups) as Filter[]).map((k) => {
     const Icon = icons[k];
@@ -294,7 +382,12 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
   });
   return (
     <div className="library-page">
-      <WorkspaceHeader email={email} guest={guest} onError={setWarning} unconfirmed={Object.keys(pending).length > 0} />
+      <WorkspaceHeader
+        email={email}
+        guest={guest}
+        onError={setWarning}
+        unconfirmed={Object.keys(pending).length > 0}
+      />
       <div className="shell">
         <aside className="side">
           <WorkspaceNav view={view} guest={guest} />
@@ -314,6 +407,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
           )}
         </aside>
         <main className="library-main">
+          {cloud && <SyncNotice />}
           {warning && (
             <div className="warn-line" role="alert">
               <span>{warning}</span>
@@ -341,7 +435,14 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
             </div>
           )}
           {view === "calendar" ? (
-            <CalendarViews entries={entries} index={index} today={today} open={openJournal} record={record} write={write} />
+            <CalendarViews
+              entries={entries}
+              index={index}
+              today={today}
+              open={openJournal}
+              record={record}
+              write={write}
+            />
           ) : (
             <>
               <section className="hero">
@@ -351,16 +452,10 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
                     {counts.all} 部番剧 <span>·</span> {counts.watching} 部在看
                   </p>
                   <div className="actions">
-                    <button
-                      className="btn hero-primary"
-                      onClick={() => setDialog({ type: "import" })}
-                    >
+                    <button className="btn hero-primary" onClick={() => setDialog({ type: "import" })}>
                       <Download size={17} />从 Bangumi 导入
                     </button>
-                    <button
-                      className="btn hero-secondary"
-                      onClick={() => setDialog({ type: "new" })}
-                    >
+                    <button className="btn hero-secondary" onClick={() => setDialog({ type: "new" })}>
                       <Plus size={17} />
                       手动添加
                     </button>
@@ -377,8 +472,15 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
                 </button>
               </div>
               {filter === "all" && !query.trim() && visible.length === entries.length && (
-                <TodayWatch entries={entries} index={index} today={today} busy={busy} pending={pending}
-                  plus={plus} openLinks={(entry) => setDialog({ type: "journal", entry, links: true })} />
+                <TodayWatch
+                  entries={entries}
+                  index={index}
+                  today={today}
+                  busy={busy}
+                  pending={pending}
+                  plus={plus}
+                  openLinks={(entry) => setDialog({ type: "journal", entry, links: true })}
+                />
               )}
               <nav className="mobile-groups" aria-label="移动端片单状态">
                 {groupButtons}
@@ -404,11 +506,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
                         </button>
                       )}
                     </label>
-                    <select
-                      aria-label="片单排序"
-                      value={sort}
-                      onChange={(e) => setSort(e.target.value)}
-                    >
+                    <select aria-label="片单排序" value={sort} onChange={(e) => setSort(e.target.value)}>
                       <option value="recent">最近观看</option>
                       <option value="added">最近添加</option>
                       <option value="title">名称排序</option>
@@ -426,23 +524,37 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
                   clear={clearFilters}
                 />
                 {visible.length ? (
-                  <div className="card-grid">
-                    {visible.map((e) => (
-                      <EntryCard
-                        key={e.id}
-                        entry={e}
-                        index={index}
-                        today={today}
-                        onOpen={() => openJournal(e)}
-                        onDetails={() => setDialog({type:"episodes", entry:e})}
-                        onProgress={() => record({entry:e, mode:e.total_episodes && e.watched_episodes >= e.total_episodes ? "history" : "advance"})}
-                        pending={!!pending[e.id]}
-                        busy={busy.has(e.id)}
-                        onEdit={() => setDialog({ type: "edit", entry: e })}
-                        onPlus={() => void plus(e)}
-                      />
-                    ))}
-                  </div>
+                  <WindowedGrid
+                    count={visible.length}
+                    key={JSON.stringify([filter, facets, sort, query])}
+                  >
+                    {(i) => {
+                      const e = visible[i];
+                      return (
+                        <EntryCard
+                          key={e.id}
+                          entry={e}
+                          index={index}
+                          today={today}
+                          onOpen={() => openJournal(e)}
+                          onDetails={() => setDialog({ type: "episodes", entry: e })}
+                          onProgress={() =>
+                            record({
+                              entry: e,
+                              mode:
+                                e.total_episodes && e.watched_episodes >= e.total_episodes
+                                  ? "history"
+                                  : "advance",
+                            })
+                          }
+                          pending={!!pending[e.id]}
+                          busy={busy.has(e.id)}
+                          onEdit={() => setDialog({ type: "edit", entry: e })}
+                          onPlus={() => void plus(e)}
+                        />
+                      );
+                    }}
+                  </WindowedGrid>
                 ) : (
                   <div className="empty">
                     <div className="empty-icon">
@@ -456,9 +568,7 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
                     </p>
                     <button
                       className="btn neutral"
-                      onClick={() =>
-                        entries.length ? clearFilters() : setDialog({ type: "import" })
-                      }
+                      onClick={() => (entries.length ? clearFilters() : setDialog({ type: "import" }))}
                     >
                       {entries.length ? "查看全部番剧" : "导入第一部番剧"}
                     </button>
@@ -482,24 +592,71 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
         <div className="toast" role="status">
           <Check size={16} />
           <span>{notice.text}</span>
-          {notice.review && <button className="undo-action quick-review"
-            onClick={() => notice.review && write(notice.review, notice.review.watched_episodes)}>写短评</button>}
+          {notice.conflict && (
+            <button
+              className="undo-action"
+              type="button"
+              onClick={() => {
+                document.querySelector(".sync-notice.conflict")?.scrollIntoView({ block: "center" });
+                setNotice(null);
+              }}
+            >
+              去核对
+            </button>
+          )}
+          {notice.review && (
+            <button
+              className="undo-action quick-review"
+              onClick={() => notice.review && write(notice.review, notice.review.watched_episodes)}
+            >
+              写短评
+            </button>
+          )}
           {notice.undo && (
-            <button className="undo-action" disabled={busy.has(notice.undo.entryId)}
-              onClick={() => notice.undo && void undoProgress(notice.undo)}>
+            <button
+              className="undo-action"
+              disabled={busy.has(notice.undo.entryId)}
+              onClick={() => notice.undo && void undoProgress(notice.undo)}
+            >
               撤销
             </button>
           )}
         </div>
       )}
-      {dialog?.type === "episodes" && entries.filter(e => e.id === dialog.entry.id).map(entry =>
-        <EpisodeDetails key={entry.id} entry={entry} index={index} today={today}
-          record={record} write={write} close={() => setDialog(null)} edit={() => setDialog({type:"edit",entry})}
-          journal={() => openJournal(entry)} plus={() => void plus(entry)}
-          busy={busy.has(entry.id) || !!pending[entry.id]} />)}
-      {dialog?.type === "record" && <RecordDialog options={dialog.options} today={today} close={() => setDialog(null)}
-        conflict={() => { setDialog(null); setNotice({text:"记录已变化，请核对新进度后重试"}); void refresh(); }}
-        saved={(result, feedback) => { accept(result, feedback, true); void refresh(); }} />}
+      {dialog?.type === "episodes" &&
+        entries
+          .filter((e) => e.id === dialog.entry.id)
+          .map((entry) => (
+            <EpisodeDetails
+              key={entry.id}
+              entry={entry}
+              index={index}
+              today={today}
+              record={record}
+              write={write}
+              close={() => setDialog(null)}
+              edit={() => setDialog({ type: "edit", entry })}
+              journal={() => openJournal(entry)}
+              plus={() => void plus(entry)}
+              busy={busy.has(entry.id) || !!pending[entry.id]}
+            />
+          ))}
+      {dialog?.type === "record" && (
+        <RecordDialog
+          options={dialog.options}
+          today={today}
+          close={() => setDialog(null)}
+          conflict={() => {
+            setDialog(null);
+            setNotice({ text: "记录已变化，请核对新进度后重试" });
+            void refresh();
+          }}
+          saved={(result, feedback) => {
+            accept(result, feedback, true);
+            if (!cloud) void refresh();
+          }}
+        />
+      )}
       {dialog?.type === "journal" && entries.some((e) => e.id === dialog.entry.id) && (
         <JournalDialog
           key={dialog.entry.id}
@@ -523,7 +680,14 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
           key={dialog.type === "edit" ? dialog.entry.id : "new"}
           entry={dialog.type === "edit" ? dialog.entry : undefined}
           onClose={() => setDialog(null)}
-          onSave={dialog.type === "new" ? newEntry : (s) => accept(s, "修改已保存", true)}
+          onSave={
+            dialog.type === "new"
+              ? newEntry
+              : (s) => {
+                  accept(s, "修改已保存", true);
+                  cloud?.engine.confirmed(s.entry);
+                }
+          }
           onDelete={(e) => setDialog({ type: "delete", entry: e })}
           onConflict={() => void refresh()}
         />
@@ -535,13 +699,17 @@ export function Library({ initial, initialIndex, initialDay, view, ownerId, emai
           entry={dialog.entry}
           onClose={() => setDialog(null)}
           onConflict={() => void refresh()}
-          onSaved={(s) => accept({...s, advanced:true}, "已标为已看", true)}
-          onUndo={dialog.type === "complete" && notice?.undo?.entryId === dialog.entry.id
-            ? () => undoProgress(notice.undo!) : undefined}
+          onSaved={(s) => accept({ ...s, advanced: true }, "已标为已看", true)}
+          onUndo={
+            dialog.type === "complete" && notice?.undo?.entryId === dialog.entry.id
+              ? () => undoProgress(notice.undo!)
+              : undefined
+          }
           onRemoved={(id) => {
             mutation.current++;
             remember(id);
-            setEntries((x) => x.filter((e) => e.id !== id));
+            if (cloud) cloud.engine.confirmed(id);
+            else setEntries((x) => x.filter((e) => e.id !== id));
             setDialog(null);
             setNotice({ text: "已删除番剧" });
           }}
@@ -578,11 +746,7 @@ function EntryCard({
   const debt = airedCount(e, episodes, today);
   const tags = index.tags.filter((t) => index.assignments[e.id]?.includes(t.id));
   const firstLink = index.links[e.id]?.find((l) => playableUrl(l.url));
-  const meta = [
-    e.platform,
-    e.premiere_date?.slice(0, 4),
-    airLabels[scheduleState(e, episodes, today)],
-  ]
+  const meta = [e.platform, e.premiere_date?.slice(0, 4), airLabels[scheduleState(e, episodes, today)]]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -615,7 +779,12 @@ function EntryCard({
           </span>
         )}
         <div className="progress-row">
-          <button className="progress-info" onClick={onProgress} disabled={busy || pending} aria-label={"记录观看 " + title(e)}>
+          <button
+            className="progress-info"
+            onClick={onProgress}
+            disabled={busy || pending}
+            aria-label={"记录观看 " + title(e)}
+          >
             <span>
               已看 <b>{e.watched_episodes}</b>
               {e.total_episodes ? " / " + e.total_episodes : ""} 集
@@ -641,7 +810,8 @@ function EntryCard({
         </div>
         <div className="card-shortcuts">
           <button onClick={onDetails} aria-label={"查看分集 " + title(e)}>
-            <ListVideo size={14} />分集
+            <ListVideo size={14} />
+            分集
           </button>
           <button onClick={onOpen} aria-label={"打开手记 " + title(e)}>
             <NotebookPen size={14} />

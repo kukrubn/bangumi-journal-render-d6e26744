@@ -9,6 +9,7 @@ export function Cover({ url, name }: { url: string | null; name: string }) {
       alt={name + " 封面"}
       referrerPolicy="no-referrer"
       loading="lazy"
+      decoding="async"
       onError={() => setFailed(url)}
     />
   ) : (

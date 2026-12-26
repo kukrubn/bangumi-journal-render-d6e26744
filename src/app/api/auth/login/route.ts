@@ -10,6 +10,7 @@ import {
 import { projectConfig } from "@/lib/supabase/config";
 import { normalizeLoginName } from "@/lib/domain/member-login";
 import { AppError } from "@/lib/domain/library";
+import { scopeCookie } from "@/lib/domain/shelf-sync";
 import { cloudDb, databaseError } from "@/lib/supabase/server";
 export function POST(req: Request) {
   return jsonApi(req, async (headers) => {
@@ -46,6 +47,7 @@ export function POST(req: Request) {
       throw new AppError(403, "此账号未绑定到这份片单");
     }
     jar.delete(devCookie);
+    jar.delete(scopeCookie);
     return { ok: true };
   });
 }

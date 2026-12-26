@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import pg from "pg";
+import { checkIncremental } from "./incremental.fixture.mts";
 
 // Called only inside the disposable PostgreSQL cluster provisioned by cloud-bootstrap.test.mts.
 export async function checkInvitedAccounts(runtimeUrl: string, admin: pg.Client, owner: string) {
@@ -185,6 +186,7 @@ export async function checkInvitedAccounts(runtimeUrl: string, admin: pg.Client,
       assert.equal((await c.query("select public.is_app_owner() as ok")).rows[0].ok,false);
       assert.equal((await c.query("select * from public.library_entries")).rowCount,0);
     });
+    await checkIncremental(shelf,alice,bob);
   } finally { await pool.end(); }
 }
 

@@ -7,6 +7,7 @@ import { displayLoginName } from "@/lib/domain/member-login";
 import { avatars, defaultProfile, type Profile } from "@/lib/domain/profile";
 import { AppError } from "@/lib/domain/library";
 import "./account-panel.css";
+import { useCloud, useCloudState, useNav } from "./cloud";
 
 function Avatar({ value }: { value: string }) {
   return (
@@ -24,9 +25,13 @@ export function Identity({
   guest: boolean;
   unconfirmed?: boolean;
 }) {
-  const [profile, setProfile] = useState(defaultProfile);
+  const cloud = useCloudState();
+  const navigate = useNav();
+  const [localProfile, setProfile] = useState(defaultProfile);
+  const profile = cloud?.data?.owner.profile ?? localProfile;
   const status = useSyncExternalStore(subscribeSync, syncState, () => "正在同步");
   useEffect(() => {
+    if (!guest) return;
     let generation = 0;
     const receive = (e: Event) => {
       generation++;
@@ -51,7 +56,21 @@ export function Identity({
       window.removeEventListener("focus", refresh);
     };
   }, [email, guest]);
-  const label = guest ? "本机片单" : status === "已同步" && unconfirmed ? "进度待确认" : status;
+  const label = guest
+    ? "本机片单"
+    : cloud?.pending.some((p) => p.failure)
+      ? "同步冲突"
+      : cloud?.pending.length
+        ? (cloud.offline ? "离线 · " : "") + cloud.pending.length + " 项待传"
+        : cloud?.offline
+          ? "离线浏览"
+          : cloud?.error
+            ? "网络异常"
+            : cloud?.busy
+              ? "正在同步"
+              : status === "已同步" && unconfirmed
+                ? "进度待确认"
+                : status;
   const name = profile.nickname || (guest ? "" : displayLoginName(email));
   return (
     <div className="account-identity">
@@ -69,7 +88,12 @@ export function Identity({
           ))}
         {label}
       </span>
-      <a href={guest ? "/guest/settings" : "/settings"} aria-label={"个人设置 " + name} title={name}>
+      <a
+        href={guest ? "/guest/settings" : "/settings"}
+        onClick={(e) => navigate(e, "settings")}
+        aria-label={"个人设置 " + name}
+        title={name}
+      >
         <Avatar value={profile.avatar} />
         <span className="account">{name}</span>
       </a>
@@ -97,11 +121,15 @@ async function photo(file: File) {
   }
 }
 export function ProfilePanel() {
-  const [profile, setProfile] = useState<Profile>();
+  const cloud = useCloud();
+  const [profile, setProfile] = useState<Profile | undefined>(
+    () => cloud?.engine.get().data?.owner.profile,
+  );
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   useEffect(() => {
+    if (cloud) return;
     const controller = new AbortController();
     request<{ profile?: Profile }>("/api/account", "GET", undefined, controller.signal)
       .then((r) => {
@@ -111,7 +139,7 @@ export function ProfilePanel() {
         if (!controller.signal.aborted) setError(message(e));
       });
     return () => controller.abort();
-  }, []);
+  }, [cloud]);
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -202,6 +230,7 @@ export function ProfilePanel() {
 }
 
 export function PasswordPanel({ issue = false }: { issue?: boolean }) {
+  const cloud = useCloud();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
@@ -232,7 +261,10 @@ export function PasswordPanel({ issue = false }: { issue?: boolean }) {
             new Date(data.expires).toLocaleString("zh-CN") +
             "。",
         );
-      } else setFeedback("密码已更新，其他设备需要重新登录。");
+      } else {
+        cloud?.engine.rotated();
+        setFeedback("密码已更新，其他设备需要重新登录。");
+      }
       form.reset();
     } catch (e) {
       setError(message(e));

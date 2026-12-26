@@ -55,7 +55,7 @@ test("每集时长沿用数据库允许范围", () => {
   for (const n of [1, 24, 1440]) assert.equal(minutesPerEpisode(String(n)), n);
   for (const n of ["", null, 0, 1.5, -1, 1441]) assert.throws(() => minutesPerEpisode(n));
 });
-test("PWA 的唯一预缓存为公共离线页，鉴权/API/RSC 请求不经过离线回退", async () => {
+test("PWA 只预缓存明确标记的匿名页面，鉴权/API/RSC 不写入缓存", async () => {
   const origin = "https://journal.test";
   type MockRequest = { mode: string; url: string; method: string };
   type WorkerEvent = {
@@ -66,11 +66,16 @@ test("PWA 的唯一预缓存为公共离线页，鉴权/API/RSC 请求不经过�
   const handlers: Record<string, (ev: WorkerEvent) => void> = {};
   const shellRequests: Request[] = [],
     cleaned: string[] = [];
+  const documents = new Map<string, Response>();
+  let unsafe = false;
   const shell = {
     add: async (req: Request) => {
       shellRequests.push(req);
     },
-    match: async (path: string) => (path === "/offline.html" ? "offline" : undefined),
+    match: async (path: string) => (path === "/offline.html" ? "offline" : documents.get(path)),
+    put: async (path: string, r: Response) => {
+      documents.set(path, r);
+    },
   };
   let network = true;
   // Node Request resolves only absolute URLs. A service worker resolves paths relative to its URL.
@@ -95,7 +100,18 @@ test("PWA 的唯一预缓存为公共离线页，鉴权/API/RSC 请求不经过�
         cleaned.push(name);
       },
     },
-    fetch: async () => {
+    fetch: async (path: unknown, options?: RequestInit) => {
+      if (typeof path === "string") {
+        assert.equal(options?.credentials, "omit");
+        assert.equal(options?.redirect, "error");
+        return new Response('<script src="/_next/static/chunks/abcdef.js"></script>', {
+          headers: {
+            "Content-Type": "text/html",
+            "X-Journal-Shell": "public-v1",
+            "Cache-Control": unsafe ? "private, no-store" : "public",
+          },
+        });
+      }
       if (network) return "server-response";
       throw Error("offline");
     },
@@ -115,7 +131,11 @@ test("PWA 的唯一预缓存为公共离线页，鉴权/API/RSC 请求不经过�
   }
   assert.deepEqual(
     shellRequests.map((r) => [r.url, r.credentials, r.redirect]),
-    [[origin + "/offline.html", "omit", "error"]],
+    ["/offline.html", "/art/login-station.webp", "/_next/static/chunks/abcdef.js"].map((p) => [
+      origin + p,
+      "omit",
+      "error",
+    ]),
   );
   assert.deepEqual(cleaned, ["bangumi-journal-shell-old", "bangumi-journal-shell-v1"]);
   const navigate = (path: string, mode = "navigate", method = "GET") => {
@@ -128,9 +148,15 @@ test("PWA 的唯一预缓存为公共离线页，鉴权/API/RSC 请求不经过�
     });
     return res;
   };
-  assert.equal(await navigate("/library"), "server-response");
+  assert.equal(documents.size, 8);
+  assert.equal(await navigate("/library"), documents.get("/library"));
+  assert.equal(await navigate("/login"), "server-response");
+  assert.equal(await navigate("/library?anything=1"), "server-response");
   network = false;
-  assert.equal(await navigate("/library"), "offline");
+  assert.equal(await navigate("/library"), documents.get("/library"));
+  assert.equal(await navigate("/guest"), documents.get("/guest"));
+  documents.delete("/settings");
+  assert.equal(await navigate("/settings"), "offline");
   assert.equal(await navigate("/login"), "offline");
   for (const path of [
     "/api/dashboard",
@@ -142,7 +168,16 @@ test("PWA 的唯一预缓存为公共离线页，鉴权/API/RSC 请求不经过�
     assert.equal(navigate(path), undefined);
   assert.equal(navigate("/library?_rsc=xyz", "cors"), undefined);
   assert.equal(navigate("/api/auth/login", "navigate", "POST"), undefined);
-  assert.equal(shellRequests.length, 1);
+  assert.equal(shellRequests.length, 3);
+  unsafe = true;
+  let rejected: Promise<void> | undefined;
+  handlers.install({
+    waitUntil: (p) => {
+      rejected = p;
+    },
+  });
+  await assert.rejects(rejected!, /Public shell unavailable/);
+  assert.equal(documents.has("/settings"), false);
 });
 test("桌面、iOS 与可遮罩安装图标均为标称像素尺寸的 PNG", async () => {
   for (const [name, size] of [

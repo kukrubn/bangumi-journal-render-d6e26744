@@ -37,7 +37,7 @@ test(
     skip:
       !binaryDirectory &&
       "Set JOURNAL_TEST_PG_BIN to the PostgreSQL bin directory to run this isolated integration test.",
-    timeout: 120_000,
+    timeout: process.env.JOURNAL_TEST_BROWSER_BIN ? 240_000 : 120_000,
   },
   async () => {
     const { prepareCloudDatabase } = await import(
@@ -146,20 +146,14 @@ test(
         const initialRole = await provisioner.query("select 'authenticated'::regrole::oid as id");
         await assert.rejects(prepareCloudDatabase(cfg), /--initialize/);
         await provisioner.query("create table public.unrelated_fixture (id int)");
-        await assert.rejects(
-          prepareCloudDatabase({ ...cfg, initialize: true }),
-          /already contains/,
-        );
+        await assert.rejects(prepareCloudDatabase({ ...cfg, initialize: true }), /already contains/);
         await provisioner.query("drop table public.unrelated_fixture");
         // PostgreSQL 16+ requires ADMIN on an existing group to grant its membership.
         if (
           Number((await provisioner.query("show server_version_num")).rows[0].server_version_num) >=
           160000
         ) {
-          await assert.rejects(
-            prepareCloudDatabase({ ...cfg, initialize: true }),
-            /right to grant/,
-          );
+          await assert.rejects(prepareCloudDatabase({ ...cfg, initialize: true }), /right to grant/);
           assert.equal(
             (await provisioner.query("select to_regrole('journal_app') as role")).rows[0].role,
             null,
@@ -167,10 +161,7 @@ test(
         }
         await provisioner.query("grant authenticated to neondb_owner with admin option");
         assert((await prepareCloudDatabase({ ...cfg, initialize: true })).applied.length >= 5);
-        const [one, two] = await Promise.all([
-          prepareCloudDatabase(cfg),
-          prepareCloudDatabase(cfg),
-        ]);
+        const [one, two] = await Promise.all([prepareCloudDatabase(cfg), prepareCloudDatabase(cfg)]);
         assert.deepEqual([one.applied, two.applied], [[], []]);
         const other = randomUUID();
         await assert.rejects(prepareCloudDatabase({ ...cfg, ownerId: other }), /does not match/);
@@ -200,9 +191,13 @@ test(
         } finally {
           await app.end();
         }
+        if (process.env.JOURNAL_TEST_BROWSER_BIN) {
+          const { checkBrowserSync } = await import("./browser-sync.fixture.mts");
+          await checkBrowserSync(cfg, process.env.JOURNAL_TEST_BROWSER_BIN);
+        }
         await checkInvitedAccounts(cfg.runtimeUrl, provisioner, cfg.ownerId);
         await provisioner.query("create database journal_legacy");
-        await checkLegacyInviteMigration(uri("fixture_admin",adminPassword,"journal_legacy"));
+        await checkLegacyInviteMigration(uri("fixture_admin", adminPassword, "journal_legacy"));
       } finally {
         await provisioner.end();
       }

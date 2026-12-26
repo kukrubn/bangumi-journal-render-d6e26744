@@ -6,11 +6,12 @@ import { tableLabels, type Preview } from "@/lib/domain/backup";
 import { AppError } from "@/lib/domain/library";
 import { message, request } from "@/lib/client";
 import { saveGuestFile } from "./guest-download";
+import {checkSession,ownerHeaders} from "@/lib/offline/session";
 
 type Result = { preview: Preview; revision: string };
 async function restoreRequest<T>(input: object): Promise<T> {
   const payload = JSON.stringify(input);
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const headers: Record<string, string> = { ...ownerHeaders(),"Content-Type": "application/json" };
   let body: BodyInit = payload;
   if (payload.length > 131072 && typeof CompressionStream !== "undefined") {
     body = await new Response(
@@ -20,6 +21,7 @@ async function restoreRequest<T>(input: object): Promise<T> {
   }
   const response = await fetch("/api/backup", { method: "POST", headers, body, cache: "no-store" });
   const data = await response.json().catch(() => null);
+  checkSession(response.status);
   if (!response.ok || !data) {
     if (response.status === 401) window.location.assign("/login?expired=1");
     throw new AppError(

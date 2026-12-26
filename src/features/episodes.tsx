@@ -2,7 +2,9 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { CalendarPlus, CheckCircle2, ChevronLeft, ChevronRight, Play } from "lucide-react";
 import { Modal } from "@/components/ui/dialog";
-import { message, request, type Saved } from "@/lib/client";
+import { message, operationId, request, type Saved } from "@/lib/client";
+import { useCloud } from "./cloud";
+import { finished } from "@/lib/domain/shelf-sync";
 import { AppError, shanghaiDay, title, watchLabels, type Entry } from "@/lib/domain/library";
 import { playableUrl, timeLabel, type JournalIndex, type WatchEvent } from "@/lib/domain/journal";
 import { numberedEpisodes, rankDurations } from "@/lib/domain/duration";
@@ -247,6 +249,7 @@ export function RecordDialog({
   conflict: () => void;
 }) {
   const { entry, event, episode } = options;
+  const cloud = useCloud();
   const [mode, setMode] = useState(options.mode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -261,6 +264,7 @@ export function RecordDialog({
     const data = new FormData(e.currentTarget);
     setBusy(true);
     try {
+      if (event?.id.startsWith("local:")) throw new AppError(422, "请在这条记录同步后再修改日期");
       const payload = watchRange({
         day: data.get("day"),
         mode,
@@ -269,11 +273,28 @@ export function RecordDialog({
         first: old ? data.get("first") : first,
         last: correct ? first : data.get("last"),
       });
-      const result = await request<Saved & { affected: number }>(
-        "/api/library/" + entry.id + "/history",
-        "POST",
-        payload,
-      );
+      const prediction = cloud
+        ? await cloud.engine.enqueue({
+            kind: "history",
+            entryId: entry.id,
+            id: operationId(),
+            at: new Date().toISOString(),
+            ...payload,
+            mode,
+          })
+        : null;
+      const result = prediction
+        ? {
+            entry: prediction.entry,
+            affected: prediction.affected,
+            advanced: mode === "advance",
+            suggestCompletion: mode === "advance" && finished(prediction.entry),
+          }
+        : await request<Saved & { affected: number }>(
+            "/api/library/" + entry.id + "/history",
+            "POST",
+            payload,
+          );
       saved(
         result,
         !result.affected

@@ -28,11 +28,5 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 export const config = {
-  matcher: [
-    "/library/:path*",
-    "/calendar/:path*",
-    "/dashboard/:path*",
-    "/settings/:path*",
-    "/api/:path*",
-  ],
+  matcher: ["/api/:path*"],
 };

@@ -1,62 +1,64 @@
-// Only anonymous guest shells, their compiled assets and the public offline page are cached.
+// Only the eight static public documents, immutable build assets and approved
+// public covers may use Cache Storage. Private data lives in IndexedDB.
 const prefix = "bangumi-journal-shell-";
-const cacheName = prefix + "v3";
+const version = "1.2.1";
+const cacheName = prefix + version;
+const covers = "bangumi-journal-covers-v1";
 const fallback = "/offline.html";
-const guestArtwork = "/art/login-station.webp";
-const guestPages = new Set(["/guest", "/guest/calendar", "/guest/dashboard", "/guest/settings"]);
+const artwork = "/art/login-station.webp";
+const pages = new Set([
+  "/library",
+  "/calendar",
+  "/dashboard",
+  "/settings",
+  "/guest",
+  "/guest/calendar",
+  "/guest/dashboard",
+  "/guest/settings",
+]);
+const anonymous = { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" };
 function assetPath(url) {
-  return url.origin === self.location.origin && !url.search &&
+  return url.origin === self.location.origin &&
+    !url.search &&
     /^\/_next\/static\/(?:chunks|css|media)\/[\w./%~-]+\.(js|css|woff2?)$/.test(url.pathname)
-      ? url.pathname : null;
+    ? url.pathname
+    : null;
 }
 
-let preparing;
-let lastPrepared = 0;
-async function prepareGuest(loaded) {
-  const cache = await caches.open(cacheName);
-  const resources = new Set([guestArtwork]);
-  for (const raw of loaded) {
-    if (typeof raw !== "string") continue;
-    const asset = assetPath(new URL(raw, self.location.origin));
-    if (asset) resources.add(asset);
-  }
-  // Stage the dependencies before committing the guest HTML for this build.
-  const documents = await Promise.all([...guestPages].map(async path => {
-    const response = await fetch(path, { credentials: "omit", redirect: "error", cache: "no-cache" });
-    if (!response.ok || !response.headers.get("Content-Type")?.includes("text/html") ||
-        /private|no-store/i.test(response.headers.get("Cache-Control") || ""))
-      throw Error("Guest shell unavailable");
-    const html = await response.clone().text();
-    for (const match of html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)) {
-      const asset = assetPath(new URL(match[1], self.location.origin));
-      if (asset) resources.add(asset);
-    }
-    return [path, response];
-  }));
-  await Promise.all([...resources].map(async path => {
-    if (await cache.match(path)) return;
-    await cache.add(new Request(path, { credentials: "omit", redirect: "error" }));
-  }));
+async function prepare(cache) {
+  const resources = new Set([artwork]);
+  const documents = await Promise.all(
+    [...pages].map(async (path) => {
+      const response = await fetch(path, { ...anonymous, cache: "no-store" });
+      if (
+        !response.ok ||
+        response.headers.get("X-Journal-Shell") !== "public-v1" ||
+        !response.headers.get("Content-Type")?.includes("text/html") ||
+        /private|no-store/i.test(response.headers.get("Cache-Control") || "")
+      )
+        throw Error("Public shell unavailable");
+      const html = await response.clone().text();
+      for (const match of html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)) {
+        const asset = assetPath(new URL(match[1], self.location.origin));
+        if (asset) resources.add(asset);
+      }
+      return [path, response];
+    }),
+  );
+  await Promise.all(
+    [...resources].map(async (path) => {
+      if (!(await cache.match(path))) await cache.add(new Request(path, anonymous));
+    }),
+  );
+  // Commit documents only after their scripts and styles can boot offline.
   await Promise.all(documents.map(([path, response]) => cache.put(path, response)));
-  lastPrepared = Date.now();
 }
-self.addEventListener("message", event => {
-  if (event.data?.type !== "prepare-guest" || !event.source?.url ||
-      !Array.isArray(event.data.assets) || event.data.assets.length > 256) return;
-  const source = new URL(event.source.url);
-  if (source.origin !== self.location.origin || !guestPages.has(source.pathname)) return;
-  if (Date.now() - lastPrepared < 60000) return;
-  preparing ??= prepareGuest(event.data.assets).finally(() => { preparing = undefined; });
-  event.waitUntil(preparing.catch(() => {}));
-});
-
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(cacheName);
-      await cache.add(
-        new Request(fallback, { cache: "reload", credentials: "omit", redirect: "error" }),
-      );
+      await cache.add(new Request(fallback, { ...anonymous, cache: "reload" }));
+      await prepare(cache);
       await self.skipWaiting();
     })(),
   );
@@ -66,40 +68,117 @@ self.addEventListener("activate", (event) => {
     (async () => {
       const keys = await caches.keys();
       await Promise.all(
-        keys
-          .filter((key) => key.startsWith(prefix) && key !== cacheName)
-          .map((key) => caches.delete(key)),
+        keys.filter((k) => k.startsWith(prefix) && k !== cacheName).map((k) => caches.delete(k)),
       );
       await self.clients.claim();
     })(),
   );
 });
+
+self.addEventListener("message", (event) => {
+  if (!event.source?.url) return;
+  const source = new URL(event.source.url);
+  if (source.origin !== self.location.origin) return;
+  const port = event.ports?.[0];
+  if (event.data?.type === "version") {
+    port?.postMessage({ version });
+    return;
+  }
+  if (!pages.has(source.pathname)) return;
+  if (event.data?.type === "refresh-shell") {
+    event.waitUntil(
+      (async () => {
+        await prepare(await caches.open(cacheName));
+        await caches.delete(covers);
+      })().then(
+        () => port?.postMessage({ ok: true, version }),
+        () => port?.postMessage({ ok: false }),
+      ),
+    );
+  }
+  if (
+    event.data?.type === "prepare-guest" &&
+    source.pathname.startsWith("/guest") &&
+    Array.isArray(event.data.assets) &&
+    event.data.assets.length <= 256
+  ) {
+    event.waitUntil(
+      (async () => {
+        const cache = await caches.open(cacheName);
+        await Promise.all(
+          event.data.assets.map(async (raw) => {
+            if (typeof raw !== "string") return;
+            const path = assetPath(new URL(raw, self.location.origin));
+            if (path && !(await cache.match(path))) await cache.add(new Request(path, anonymous));
+          }),
+        );
+      })().catch(() => {}),
+    );
+  }
+});
+
+async function publicAsset(path, req) {
+  const cache = await caches.open(cacheName);
+  const cached = await cache.match(path);
+  if (cached) return cached;
+  // Some modules (charts and ZIP export) are split into on-demand chunks.
+  const response = await fetch(req, anonymous);
+  if (response.ok) await cache.put(path, response.clone()).catch(() => {});
+  return response;
+}
+async function cover(url) {
+  const cache = await caches.open(covers);
+  const hit = await cache.match(url);
+  if (hit) return hit;
+  const response = await fetch(url, { ...anonymous, mode: "no-cors" });
+  if (response.ok || response.type === "opaque") {
+    try {
+      await cache.put(url, response.clone());
+      // Opaque cross-origin responses have a high browser quota cost.
+      const keys = await cache.keys();
+      await Promise.all(keys.slice(0, Math.max(0, keys.length - 24)).map((k) => cache.delete(k)));
+    } catch {}
+  }
+  return response;
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
+  if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (req.method === "GET" && req.mode !== "navigate" && (assetPath(url) ||
-      (url.origin === self.location.origin && !url.search && url.pathname === guestArtwork))) {
-    event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(url.pathname)) || fetch(req)));
+  if (
+    req.destination === "image" &&
+    req.mode === "no-cors" &&
+    ["https://lain.bgm.tv", "https://bgm.tv"].includes(url.origin) &&
+    /^\/pic\/cover\/[a-z]\/[\w/.-]+\.(jpg|jpeg|png|webp)$/i.test(url.pathname) &&
+    (!url.search || /^\?v=\d+$/.test(url.search))
+  ) {
+    event.respondWith(cover(url.href));
     return;
   }
   if (
-    req.method !== "GET" ||
-    req.mode !== "navigate" ||
     url.origin !== self.location.origin ||
-    url.pathname.startsWith("/api/") || url.searchParams.has("_rsc") || req.headers?.has("RSC") ||
-    url.pathname.startsWith("/_next/")
+    url.pathname.startsWith("/api/") ||
+    url.searchParams.has("_rsc") ||
+    req.headers?.has("RSC")
   )
     return;
+  if (req.mode !== "navigate") {
+    if (assetPath(url) || (!url.search && url.pathname === artwork))
+      event.respondWith(publicAsset(url.pathname, req));
+    return;
+  }
+  if (url.pathname.startsWith("/_next/")) return;
   event.respondWith(
     (async () => {
+      const cache = await caches.open(cacheName);
+      if (!url.search && pages.has(url.pathname)) {
+        const page = await cache.match(url.pathname);
+        if (page) return page;
+      }
       try {
         return await fetch(req);
       } catch {
-        const cache = await caches.open(cacheName);
-        if (!url.search && guestPages.has(url.pathname)) {
-          const page = await cache.match(url.pathname);
-          if (page) return page;
-        }
         return (await cache.match(fallback)) || Response.error();
       }
     })(),

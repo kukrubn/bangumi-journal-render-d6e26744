@@ -1,6 +1,6 @@
 {
   "name": "bangumi-journal",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -39,6 +39,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "playwright-core": "1.64.1",
     "tailwindcss": "^4.1.0",
     "typescript": "~5.9.3"
   }
