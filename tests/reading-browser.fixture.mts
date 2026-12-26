@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
+import { checkGuestCovers } from "./reading-cover-browser.fixture.mts";
 
 // The caller supplies an empty temporary guest profile on a loopback server.
 // The external reading link is inspected, never followed.
@@ -158,4 +159,5 @@ export async function checkReading(page: Page) {
   await switchTo("漫画", "manga");
   await card(manga).locator('progress[value="13"]').waitFor();
   await fits();
+  await checkGuestCovers(page, manga);
 }

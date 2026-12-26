@@ -1,0 +1,90 @@
+.book-cover-picker {
+  min-width: 0;
+  padding: 0.3rem 0.9rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: var(--control);
+}
+.book-cover-picker legend {
+  padding: 0 0.25rem;
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.book-cover-picker-body {
+  display: grid;
+  grid-template-columns: 4.8rem minmax(0, 1fr);
+  gap: 1rem;
+  align-items: center;
+}
+.book-cover-preview {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 5/7;
+  border-radius: 0.26rem 0.5rem 0.5rem 0.26rem;
+  background: linear-gradient(120deg, var(--tint), var(--surface));
+  box-shadow:
+    0 2px 6px #0d211922,
+    inset 0 0 0 1px var(--line);
+  color: var(--accent);
+  overflow: hidden;
+}
+.book-cover-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.book-cover-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.8rem;
+}
+.book-cover-actions label {
+  position: relative;
+  overflow: hidden;
+  min-height: 2.75rem;
+}
+.book-cover-actions label:focus-within {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.book-cover-actions input[type="file"] {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.book-cover-picker[disabled] label {
+  opacity: 0.6;
+}
+.book-cover-picker [role="status"] {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--brand);
+  margin: 0.38rem 0 0.1rem;
+}
+.book-cover-picker [role="alert"] {
+  margin-top: 0.45rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .book-cover-picker {
+    padding: 0.25rem 0.65rem 0.75rem;
+  }
+  .book-cover-picker-body {
+    grid-template-columns: 4.2rem minmax(0, 1fr);
+    gap: 0.7rem;
+  }
+  .book-cover-actions {
+    gap: 0.12rem 0.55rem;
+  }
+  .book-cover-actions .btn.small,
+  .book-cover-actions button {
+    font-size: 0.8rem;
+  }
+  .book-cover-actions .btn.small {
+    padding-inline: 0.52rem;
+  }
+}

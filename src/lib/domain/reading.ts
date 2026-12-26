@@ -1,4 +1,5 @@
 import { emptyExtra, parseExtra, type ReadingExtra } from "./reading-extra.ts";
+import { parseCustomCover } from "./reading-cover.ts";
 import { operationId } from "./operation-id.ts";
 import {
   AppError,
@@ -41,6 +42,7 @@ export type Book = {
   format: Format;
   publication: Publication;
   cover: string | null;
+  customCover?: string;
   url: string | null;
   bangumiId: number | null;
   status: ReadingStatus;
@@ -191,6 +193,7 @@ export function parseBook(raw: unknown): Book {
         : choice(b.format, ["light_novel", "cn_web", "jp_web", "other"], "小说分类"),
     publication: choice(b.publication, ["ongoing", "finished", "hiatus", "unknown"], "连载状态"),
     cover: link(b.cover, "封面"),
+    ...(b.customCover === undefined ? {} : { customCover: parseCustomCover(b.customCover) }),
     url: link(b.url, "阅读链接"),
     bangumiId: integer(b.bangumiId, 1, 2147483647, "Bangumi ID"),
     status: choice(b.status, ["planned", "reading", "completed", "on_hold", "dropped"], "阅读状态"),
@@ -232,8 +235,22 @@ export type BookAction = {
   at: string;
   expected: string | null;
   book: Book | null;
+  // Marker on the original action, not the network request. An older PWA's offline
+  // queue can be sent by a newer PWA after the next launch.
+  coverAware?: true;
   noteChange?: { before: ReadingNote | null; after: ReadingNote | null };
 };
+export function mayDropLegacyCover(action: BookAction) {
+  return (
+    !action.coverAware &&
+    !action.noteChange &&
+    !!action.expected &&
+    !!action.book &&
+    !action.book.customCover
+  );
+}
+export const legacyCoverConflict = "这本书已有自定义封面，请更新应用后再记录，避免覆盖封面";
+
 export function parseNoteChange(raw: unknown) {
   const data = record(raw);
   const before = data.before === null ? null : parseReadingNote(data.before);
@@ -300,7 +317,11 @@ export function editBook(
     }
   }
   const change = current && current.notes !== draft.notes ? diffNote(current, next) : undefined;
-  return { ...command, book: next, ...(change ? { noteChange: change } : {}) };
+  return {
+    ...command,
+    book: next,
+    ...(change ? { noteChange: change } : current ? { coverAware: true as const } : {}),
+  };
 }
 export function applyBook(books: Book[], change: BookAction): Book[] {
   const { book, entryId, expected, id } = change;
@@ -332,6 +353,7 @@ export function applyBook(books: Book[], change: BookAction): Book[] {
     throw new AppError(409, "这本书已在另一端修改，请核对后重新记录");
   const others = books.filter((b) => b.id !== entryId);
   if (!book) return others;
+  if (prev?.customCover && mayDropLegacyCover(change)) throw new AppError(409, legacyCoverConflict);
   if (book.bangumiId && others.some((b) => b.bangumiId === book.bangumiId))
     throw new AppError(409, "这部作品已在书架中");
   return [book, ...others];

@@ -172,6 +172,7 @@ export type Database = {
     Views: { [_ in never]: never };
     Functions: {
       write_reading_action: { Args: { p_action: Json }; Returns: boolean };
+      reading_book: { Args: { p_id: string }; Returns: Json };
       read_shelf_changes: { Args: { p_since: number | null }; Returns: Json };
       apply_shelf_action: { Args: { p_action: Json; p_since: number | null }; Returns: Json };
       backup_snapshot: { Args: Record<never, never>; Returns: Json };

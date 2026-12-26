@@ -153,17 +153,17 @@ export function Bookcase({ books, open }: { books: Book[]; open: Open }) {
 }
 
 function Jacket({ volume: v, book }: { volume: ReadingVolume; book: Book }) {
-  const [failed, setFailed] = useState(false);
-  const url = v.cover || book.cover;
+  const [failed, setFailed] = useState<string | null>(null);
+  const url = v.cover || book.customCover || book.cover;
   return (
     <div className="spine-jacket" aria-hidden="true">
-      {url && !failed ? (
+      {url && url !== failed ? (
         <img
           alt=""
           src={url}
           referrerPolicy="no-referrer"
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => setFailed(url)}
         />
       ) : (
         <>

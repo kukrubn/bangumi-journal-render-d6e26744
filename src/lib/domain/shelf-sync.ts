@@ -107,7 +107,17 @@ export function cleanAction(input: unknown, now = Date.now()): Action {
         throw new AppError(422, "书籍版本不正确");
       const noteChange = p.noteChange === undefined ? undefined : parseNoteChange(p.noteChange);
       if (noteChange && !expected) throw new AppError(422, "笔记缺少原书版本");
-      return { ...envelope, kind: p.kind, book, expected, ...(noteChange ? { noteChange } : {}) };
+      return {
+        ...envelope,
+        kind: p.kind,
+        book,
+        expected,
+        ...(noteChange
+          ? { noteChange }
+          : p.coverAware === true
+            ? { coverAware: true as const }
+            : {}),
+      };
     }
     case "progress":
       return { ...envelope, kind: p.kind, version: version(p.version) };
