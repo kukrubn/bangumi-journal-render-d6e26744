@@ -1,0 +1,249 @@
+/* The green defaults live in globals.css. Text, solid actions and scenery
+   use separate shades so that even amber stays legible on a pale background. */
+:root {
+  --solid: #245f4f;
+  --on-solid: white;
+  --progress: #418462;
+  --deep: #12322a;
+  --art: url("/art/login-station.webp");
+  --art-pos: 72% 57%;
+  --chrome: var(--brand);
+  accent-color: var(--brand);
+}
+:root[data-palette="red"] {
+  --bg: #fcf5f5;
+  --surface: #fffcfc;
+  --ink: #382127;
+  --muted: #76575d;
+  --line: #ebd9da;
+  --brand: #a83143;
+  --accent: #a12b41;
+  --tint: #fbe5e7;
+  --control: #fdf4f4;
+  --solid: #ba394c;
+  --progress: #c44852;
+  --deep: #541c2b;
+  --art: url("/art/cherry-street.webp");
+  --art-pos: 73% 66%;
+}
+:root[data-palette="blue"] {
+  --bg: #f1f6fc;
+  --surface: #fcfdff;
+  --ink: #182b43;
+  --muted: #4c637c;
+  --line: #d4e1f0;
+  --brand: #245fa9;
+  --accent: #18599e;
+  --tint: #e0eefd;
+  --control: #f4f8fe;
+  --solid: #306bb6;
+  --progress: #3675c5;
+  --deep: #102f54;
+  --art: url("/art/coastal-train.webp");
+}
+:root[data-palette="purple"] {
+  --bg: #f7f4fc;
+  --surface: #fefcff;
+  --ink: #312442;
+  --muted: #685a7b;
+  --line: #e2d9ef;
+  --brand: #7040ac;
+  --accent: #6738a5;
+  --tint: #eee5fc;
+  --control: #f8f5fc;
+  --solid: #784db5;
+  --progress: #8557c5;
+  --deep: #301c53;
+  --art: url("/art/starlit-lake.webp");
+  --art-pos: 72% 46%;
+}
+:root[data-palette="yellow"] {
+  --bg: #fcf7eb;
+  --surface: #fffdf7;
+  --ink: #372a16;
+  --muted: #735f42;
+  --line: #eadebf;
+  --brand: #845000;
+  --accent: #784600;
+  --tint: #ffedbd;
+  --control: #fcf8eb;
+  --solid: #efb329;
+  --on-solid: #392505;
+  --progress: #aa6d04;
+  --deep: #462c0a;
+  --art: url("/art/ginkgo-avenue.webp");
+  --art-pos: 75% 61%;
+}
+:root[data-theme="dark"] {
+  --solid: var(--brand);
+  --on-solid: var(--bg);
+  --progress: var(--brand);
+  --chrome: var(--surface);
+}
+:root[data-theme="dark"][data-palette="red"] {
+  --bg: #221619;
+  --surface: #302025;
+  --ink: #ffedf0;
+  --muted: #cdb3ba;
+  --line: #56353f;
+  --brand: #ff9fac;
+  --accent: #ffb4c1;
+  --tint: #512b35;
+  --control: #3d262d;
+}
+:root[data-theme="dark"][data-palette="blue"] {
+  --bg: #101b2b;
+  --surface: #19293e;
+  --ink: #e6f0ff;
+  --muted: #acbfd8;
+  --line: #354a65;
+  --brand: #94c6ff;
+  --accent: #acceff;
+  --tint: #233f63;
+  --control: #20324a;
+}
+:root[data-theme="dark"][data-palette="purple"] {
+  --bg: #1c1629;
+  --surface: #292039;
+  --ink: #f3edff;
+  --muted: #c3b5d8;
+  --line: #493a61;
+  --brand: #c8a6ff;
+  --accent: #d7bcff;
+  --tint: #422e61;
+  --control: #322645;
+}
+:root[data-theme="dark"][data-palette="yellow"] {
+  --bg: #211b11;
+  --surface: #302719;
+  --ink: #fff3d9;
+  --muted: #cfbf9f;
+  --line: #55452a;
+  --brand: #ffca57;
+  --accent: #ffda8c;
+  --tint: #503b14;
+  --control: #3b301b;
+}
+
+.theme-tools {
+  display: flex;
+  gap: 0.15rem;
+}
+.palette-trigger {
+  color: var(--accent);
+}
+.appearance-controls {
+  display: grid;
+  gap: 1rem;
+  container-type: inline-size;
+}
+.appearance-settings .appearance-controls {
+  margin-top: 1rem;
+}
+.scene-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1.1rem clamp(1rem, 5cqi, 2.4rem);
+  color: white;
+  border-radius: 0.85rem;
+  background:
+    linear-gradient(
+      90deg,
+      var(--deep),
+      color-mix(in srgb, var(--deep) 75%, transparent) 29%,
+      transparent 70%
+    ),
+    var(--deep) var(--art) var(--art-pos) / cover;
+  min-height: clamp(7rem, 33cqi, 14rem);
+}
+.scene-preview strong {
+  font-size: clamp(1.3rem, 5.5cqi, 2rem);
+  letter-spacing: 0.05em;
+}
+.scene-preview span {
+  margin-top: 0.15rem;
+  font-size: 0.84rem;
+  letter-spacing: 0.14em;
+}
+.palette-choices {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.2rem;
+}
+.palette-choices button {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  padding-block: 0.5rem;
+  font-size: clamp(0.7rem, 3.5cqi, 0.9rem);
+  color: var(--muted);
+  border-radius: 0.65rem;
+}
+.palette-choices button span {
+  display: grid;
+  place-items: center;
+  width: clamp(1.95rem, 10cqi, 2.6rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: white;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 22%);
+}
+.palette-choices button[aria-pressed="true"] {
+  color: var(--brand);
+  font-weight: 700;
+}
+.palette-choices [aria-pressed="true"] span {
+  box-shadow:
+    0 0 0 3px var(--surface),
+    0 0 0 5px var(--brand);
+}
+:root[data-palette="yellow"] .palette-choices [aria-pressed="true"] span {
+  color: #392505;
+}
+.mode-choices {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr;
+  padding: 0.25rem;
+  border-radius: 0.85rem;
+  background: var(--control);
+  border: 1px solid var(--line);
+}
+.mode-choices button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  font-size: clamp(0.77rem, 4cqi, 0.92rem);
+  min-height: 2.75rem;
+  color: var(--muted);
+  border-radius: 0.6rem;
+}
+.mode-choices [aria-pressed="true"] {
+  font-weight: 650;
+  color: var(--on-solid);
+  background: var(--solid);
+}
+.appearance-note {
+  color: var(--muted);
+  text-align: center;
+  font-size: 0.83rem;
+}
+@media (hover: hover) {
+  .palette-choices button:hover,
+  .mode-choices [aria-pressed="false"]:hover {
+    background: var(--tint);
+    color: var(--accent);
+  }
+}
+@media (max-width: 500px) {
+  .head-inner .account-identity .sync-label {
+    white-space: normal;
+    text-wrap: balance;
+    line-height: 1.25;
+  }
+  .header-tools,
+  .theme-tools {
+    gap: 0;
+  }
+}

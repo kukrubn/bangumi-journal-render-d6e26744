@@ -70,7 +70,7 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #68a487;
+  outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
 h1,
@@ -126,8 +126,8 @@ button svg {
   width: 2.35rem;
   display: grid;
   place-items: center;
-  background: #245e4f;
-  color: #eff9e7;
+  background: var(--solid);
+  color: var(--on-solid);
   border-radius: 0.7rem;
 }
 .icon-btn,
@@ -164,8 +164,8 @@ button svg {
 }
 .btn.primary,
 .plus-btn {
-  background: #245f4f;
-  color: white;
+  background: var(--solid);
+  color: var(--on-solid);
 }
 .btn.neutral {
   background: var(--surface);
@@ -208,7 +208,7 @@ select {
 select {
   appearance: none;
   padding-right: 2rem;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23728577' stroke-width='1.8'%3E%3Cpath d='m3 5 4 4 4-4'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%23757b81' stroke-width='1.8'%3E%3Cpath d='m3 5 4 4 4-4'/%3E%3C/svg%3E");
   background-position: right 0.65rem center;
   background-repeat: no-repeat;
 }
@@ -278,16 +278,8 @@ svg {
 .login-art {
   position: relative;
   overflow: hidden;
-  background: #365d50;
+  background: var(--deep) var(--art) var(--art-pos) / cover;
   min-height: 100%;
-}
-.login-art img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 66% 54%;
 }
 .login-side {
   display: flex;
@@ -306,7 +298,7 @@ svg {
 .title-rule {
   width: 2.6rem;
   height: 4px;
-  background: #ca8551;
+  background: var(--solid);
   margin-bottom: 1.3rem;
 }
 .login-box h1 {
@@ -435,7 +427,7 @@ svg {
   overflow: hidden;
   border-radius: 1.1rem;
   color: white;
-  background: #254a3f;
+  background: var(--deep);
   min-height: 13.25rem;
   display: flex;
   align-items: center;
@@ -445,7 +437,7 @@ svg {
   position: absolute;
   z-index: -2;
   inset: 0;
-  background: url("/art/login-station.webp") 72% 57% / cover;
+  background: var(--art) var(--art-pos) / cover;
 }
 .hero:after {
   content: "";
@@ -454,10 +446,9 @@ svg {
   inset: 0;
   background: linear-gradient(
     90deg,
-    rgba(18, 50, 42, 0.98) 2%,
-    rgba(24, 55, 46, 0.93) 26%,
-    rgba(25, 48, 38, 0.3) 72%,
-    rgba(28, 42, 31, 0.03)
+    color-mix(in srgb, var(--deep) 98%, transparent) 2%,
+    color-mix(in srgb, var(--deep) 91%, transparent) 26%,
+    transparent 79%
   );
 }
 .hero-copy {
@@ -469,24 +460,24 @@ svg {
 }
 .hero p {
   margin: 0.5rem 0 1.25rem;
-  color: #e3eee0;
+  color: white;
 }
 .hero p span {
   margin: 0 0.4rem;
-  color: #aecdbb;
+  color: rgb(255 255 255 / 80%);
 }
 .actions {
   gap: 0.6rem;
   flex-wrap: wrap;
 }
 .hero-primary {
-  background: #eff7e7;
-  color: #224c3e;
+  background: white;
+  color: var(--deep);
 }
 .hero-secondary {
-  background: #23483eaa;
+  background: color-mix(in srgb, var(--deep) 78%, transparent);
   color: white;
-  border-color: #b5cec18a;
+  border-color: rgb(255 255 255 / 55%);
 }
 .collection-toolbar {
   display: flex;
@@ -572,8 +563,8 @@ svg {
   display: grid;
   height: 100%;
   place-items: center;
-  color: #52765d;
-  background: repeating-linear-gradient(135deg, #dce9de 0 22px, #e8efe2 22px 44px);
+  color: var(--accent);
+  background: repeating-linear-gradient(135deg, var(--tint) 0 22px, var(--control) 22px 44px);
 }
 .status-label {
   position: absolute;
@@ -581,22 +572,22 @@ svg {
   top: 0.6rem;
   padding: 0.24rem 0.56rem;
   border-radius: 0.45rem;
-  color: #255a48;
-  background: #edf5e9f5;
+  color: var(--accent);
+  background: var(--tint);
   font-size: 0.77rem;
   font-weight: 700;
 }
 .status-label.dropped,
 .status-label.on_hold {
-  color: #614a38;
-  background: #f4ece1;
+  color: var(--muted);
+  background: var(--control);
 }
 .edit-btn {
   position: absolute;
   right: 0.35rem;
   top: 0.35rem;
-  background: #fffffff2;
-  color: #304c3c;
+  background: var(--surface);
+  color: var(--brand);
   width: 2.75rem;
   height: 2.75rem;
   border-radius: 50%;
@@ -660,10 +651,10 @@ progress::-webkit-progress-bar {
   background: var(--line);
 }
 progress::-webkit-progress-value {
-  background: #609976;
+  background: var(--progress);
 }
 progress::-moz-progress-bar {
-  background: #609976;
+  background: var(--progress);
 }
 .plus-btn {
   justify-content: center;
@@ -716,13 +707,13 @@ progress::-moz-progress-bar {
   left: 50%;
   transform: translateX(-50%);
   gap: 0.5rem;
-  background: #204c3e;
+  background: var(--deep);
   color: #fff;
   border-radius: 0.7rem;
   padding: 0.62rem 1rem;
   max-width: 90vw;
   font-size: 0.88rem;
-  box-shadow: 0 6px 24px #12271c30;
+  box-shadow: 0 6px 24px #10101830;
 }
 .toast .undo-action {
   flex: none;
@@ -743,7 +734,7 @@ progress::-moz-progress-bar {
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: #0f2019a6;
+  background: #101018a6;
   z-index: 40;
 }
 .modal {
@@ -758,7 +749,7 @@ progress::-moz-progress-bar {
   width: min(33rem, calc(100% - 1.7rem));
   max-height: min(88svh, 56rem);
   overflow: auto;
-  box-shadow: 0 18px 80px #0c241c35;
+  box-shadow: 0 18px 80px #10101835;
 }
 .modal.wide {
   width: min(40rem, calc(100% - 1.7rem));
@@ -930,9 +921,6 @@ progress::-moz-progress-bar {
     height: clamp(9.5rem, 28svh, 17rem);
     flex: none;
   }
-  .login-art img {
-    object-position: 66% 58%;
-  }
   .login-side {
     padding: 1.1rem clamp(1.25rem, 6vw, 3rem) 2rem;
     flex: 1;
@@ -963,6 +951,14 @@ progress::-moz-progress-bar {
   }
   .hero {
     min-height: 9.35rem;
+  }
+  .hero:after {
+    background: linear-gradient(
+      90deg,
+      var(--deep),
+      color-mix(in srgb, var(--deep) 78%, transparent) 43%,
+      transparent 86%
+    );
   }
   .hero-copy {
     padding: 1.35rem;

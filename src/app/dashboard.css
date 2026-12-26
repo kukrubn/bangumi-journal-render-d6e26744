@@ -63,13 +63,13 @@
   font-weight: 500;
 }
 .dash-totals .dash-time {
-  background: #235d4d;
-  color: #f2f8ed;
-  border-color: #235d4d;
+  background: var(--deep);
+  color: white;
+  border-color: var(--deep);
 }
 .dash-time > small,
 .dash-totals .dash-time > span {
-  color: #d3eadb;
+  color: rgb(255 255 255 / 88%);
 }
 .dash-panel h2,
 .install-panel h2 {

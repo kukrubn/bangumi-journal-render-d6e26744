@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { WorkspaceFrame } from "@/components/workspace-frame";
+import { AppearanceSettings } from "@/components/appearance-controls";
 import { message, request } from "@/lib/client";
 import { leaveGuest, preferGuest } from "@/lib/guest-mode";
 import { exportGuestFile, loadGuestCsv } from "@/lib/guest/transport";
@@ -107,6 +108,7 @@ export function GuestSettings() {
             切换到云端账号
           </button>
         </section>
+        <AppearanceSettings />
         <BackupPanel exportLocal={exportGuestFile} />
         <About />
         <InstallApp />

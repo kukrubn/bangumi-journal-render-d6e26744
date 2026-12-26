@@ -1,40 +1,43 @@
 "use client";
-import { Moon, Sun } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Moon, Palette, Sun } from "lucide-react";
+import { useState } from "react";
+import { Modal } from "./ui/dialog";
+import { useAppearance } from "./appearance-provider";
+import { AppearanceControls } from "./appearance-controls";
+
 export function ThemeToggle() {
-  const [dark, setDark] = useState(false);
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const apply = () => {
-      let choice: string | null = null;
-      try {
-        choice = localStorage.getItem("journal-theme");
-      } catch {}
-      const mode = choice ? choice === "dark" : media.matches;
-      document.documentElement.dataset.theme = mode ? "dark" : "light";
-      setDark(mode);
-    };
-    apply();
-    media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
-  }, []);
-  function toggle() {
-    const mode = !dark;
-    try {
-      localStorage.setItem("journal-theme", mode ? "dark" : "light");
-    } catch {}
-    document.documentElement.dataset.theme = mode ? "dark" : "light";
-    setDark(mode);
-  }
+  const { dark, choose } = useAppearance();
+  const [open, setOpen] = useState(false);
+  const switchLabel = dark ? "切换浅色模式" : "切换深色模式";
   return (
-    <button
-      type="button"
-      className="icon-btn"
-      onClick={toggle}
-      aria-label={dark ? "切换浅色模式" : "切换深色模式"}
-      title={dark ? "切换浅色模式" : "切换深色模式"}
-    >
-      {dark ? <Sun size={18} /> : <Moon size={18} />}
-    </button>
+    <div className="theme-tools">
+      <button
+        type="button"
+        className="icon-btn palette-trigger"
+        aria-label="主题配色"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        title="主题配色"
+        onClick={() => setOpen(true)}
+      >
+        <Palette size={19} />
+      </button>
+      <button
+        type="button"
+        className="icon-btn"
+        onClick={() => choose({ mode: dark ? "light" : "dark" })}
+        aria-label={switchLabel}
+        title={switchLabel}
+      >
+        {dark ? <Sun size={18} /> : <Moon size={18} />}
+      </button>
+      {open && (
+        <Modal title="主题配色" onClose={() => setOpen(false)}>
+          <div className="modal-body">
+            <AppearanceControls />
+          </div>
+        </Modal>
+      )}
+    </div>
   );
 }
