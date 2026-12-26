@@ -310,6 +310,16 @@ export async function checkBrowserSync(
     await room.goto(url + "/guest");
     await checkReading(room);
     await room.close();
+    const { checkTimer } = await import("./reading-timer-browser.fixture.mts");
+    const timer = await open(390, true);
+    await timer.goto(url + "/guest#novel");
+    await checkTimer(timer);
+    await timer.close();
+    const { checkCenter } = await import("./reading-center-browser.fixture.mts");
+    const center = await open(390, true);
+    await center.goto(url + "/guest#manga");
+    await checkCenter(center);
+    await center.close();
     const { checkRoom } = await import("./room-browser.fixture.mts");
     const space = await open(390, true, "room");
     await checkRoom(space, url);

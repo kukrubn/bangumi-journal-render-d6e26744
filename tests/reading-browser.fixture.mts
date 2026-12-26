@@ -60,14 +60,14 @@ export async function checkReading(page: Page) {
     "https://example.test/comic/1",
   );
   await button(manga + " +1话").click();
-  await card(manga).locator('progress[value="13.5"]').waitFor();
+  await card(manga).locator('progress[value="13"]').waitFor();
   await button(manga + " +1卷").click();
   await card(manga)
     .getByText(/^1 卷$/)
     .waitFor();
   await button("笔记 " + manga).click();
-  assert.match(await field("location").inputValue(), /13\.5/);
-  await field("location").fill("第 13.5 话末尾");
+  assert.match(await field("location").inputValue(), /13/);
+  await field("location").fill("第 13 话末尾");
   await field("body").fill("这次分镜有伏笔");
   await submit("保存笔记");
   await shelf.getByLabel("搜索书架").fill("海岸线");
@@ -113,7 +113,7 @@ export async function checkReading(page: Page) {
   await fits();
   await switchTo("漫画", "manga");
   await button("笔记 " + manga).click();
-  await dialog.getByText("第 13.5 话末尾").waitFor();
+  await dialog.getByText("第 13 话末尾").waitFor();
   await dialog.getByText("这次分镜有伏笔").waitFor();
   await submit("关闭");
   assert.equal(await card(revised).count(), 0);
@@ -138,7 +138,7 @@ export async function checkReading(page: Page) {
   assert.match(await record.innerText(), /小说 6 章 \/ 1,000 字 \/ 1 小时 5 分钟/);
   await submit("关闭");
   await button("漫画统计").click();
-  await stats.locator(".reading-metrics").getByText("13.5 话", { exact: true }).waitFor();
+  await stats.locator(".reading-metrics").getByText("13 话", { exact: true }).waitFor();
   await stats.getByText("海岸线", { exact: true }).waitFor();
   await fits();
   await button("小说统计").click();
@@ -156,6 +156,6 @@ export async function checkReading(page: Page) {
   await page.reload();
   await page.locator(".reading-novel .reading-empty").waitFor();
   await switchTo("漫画", "manga");
-  await card(manga).locator('progress[value="13.5"]').waitFor();
+  await card(manga).locator('progress[value="13"]').waitFor();
   await fits();
 }

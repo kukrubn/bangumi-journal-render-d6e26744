@@ -5,6 +5,7 @@ import { AppError, type Entry } from "@/lib/domain/library";
 import type { Profile } from "@/lib/domain/profile";
 import {
   cleanAction,
+  actionGroup as group,
   mergeShelf,
   predict,
   projectShelf,
@@ -46,8 +47,6 @@ const initial: State = {
   source: null,
 };
 const endpoint = "/api/library/sync";
-const group = (a: Action) =>
-  a.kind === "reading" ? "b:" + a.entryId : a.kind === "note" ? "n:" + a.noteId : "e:" + a.entryId;
 
 // The confirmed snapshot and the local outbox stay separate. Network requests
 // run one at a time, while local edits can still commit during a slow request.
@@ -398,7 +397,7 @@ export class ShelfEngine {
   }
   private async send(cursor: string | null, action?: Action) {
     const profile = Date.now() - this.lastProfile > 300000;
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ reading: "2" });
     if (cursor !== null && !action) params.set("cursor", cursor);
     if (profile) params.set("profile", "1");
     const controller = new AbortController();
@@ -409,7 +408,13 @@ export class ShelfEngine {
       const reply = await request<Reply>(
         endpoint + (params.size ? "?" + params : ""),
         action ? "POST" : "GET",
-        action ? { cursor, action } : undefined,
+        action
+          ? {
+              cursor,
+              action:
+                action.kind === "reading" && action.noteChange ? { ...action, book: null } : action,
+            }
+          : undefined,
         controller.signal,
       );
       if (reply.scope !== marker() || (this.base && this.base.owner.uid !== reply.owner.uid))

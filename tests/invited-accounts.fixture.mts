@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import pg from "pg";
+import {checkReadingRows,legacyOrganizer} from "./reading-database.fixture.mts";
 import { checkIncremental } from "./incremental.fixture.mts";
 
 // Called only inside the disposable PostgreSQL cluster provisioned by cloud-bootstrap.test.mts.
@@ -187,6 +188,7 @@ export async function checkInvitedAccounts(runtimeUrl: string, admin: pg.Client,
       assert.equal((await c.query("select * from public.library_entries")).rowCount,0);
     });
     await checkIncremental(shelf,alice,bob);
+    await checkReadingRows(shelf,alice,bob);
   } finally { await pool.end(); }
 }
 
@@ -220,10 +222,15 @@ export async function checkLegacyInviteMigration(url: string) {
     const entry = (await pgAdmin.query("select id from public.library_entries")).rows[0].id;
     await pgAdmin.query("select public.increment_progress($1,$2)",[entry,op]);
     await pgAdmin.query("commit");
-    for (const script of (await readdir(migrations)).filter((s) => s > undoRelease && s.endsWith(".sql")).sort())
+    const prior=legacyOrganizer();
+    for (const script of (await readdir(migrations)).filter((s) => s > undoRelease && s.endsWith(".sql")).sort()) {
+      if(script.endsWith("_reading_studio.sql"))
+        await pgAdmin.query("insert into public.user_settings(owner_id,organizer) values($1,$2)",[original,prior]);
       await pgAdmin.query(await readFile(new URL(script,migrations),"utf8"));
+    }
     await pgAdmin.query("begin; set local role authenticated");
     await pgAdmin.query("select set_config('request.jwt.claim.sub',$1,true)", [original]);
+    assert.deepEqual((await pgAdmin.query("select public.reading_organizer() as value")).rows[0].value,prior);
     const replay = (await pgAdmin.query("select * from public.record_episode_watch($1,$2)",[entry,op])).rows[0];
     assert.equal(replay.replayed,true);
     assert.equal(replay.watched_after,1);

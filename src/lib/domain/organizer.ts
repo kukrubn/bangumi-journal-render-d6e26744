@@ -26,9 +26,10 @@ export function parseOrganizer(raw: unknown): Organizer {
     reminders: parseReminders(data.reminders),
   };
   if (
-    new TextEncoder().encode(JSON.stringify(next)).length > (next.books?.length ? 880000 : 950000)
+    new TextEncoder().encode(JSON.stringify({ series: next.series, reminders: next.reminders }))
+      .length > 950000
   )
-    throw new AppError(422, "书架和设置已接近容量上限，请先导出备份，再精简笔记或收藏");
+    throw new AppError(422, "系列和提醒设置已接近容量上限，请先精简记录");
   return next;
 }
 
@@ -59,5 +60,8 @@ export function updateReading(value: Organizer | null | undefined, action: BookA
   const organizer = value ?? emptyOrganizer();
   const books = applyBook(organizer.books ?? [], action);
   if (books === organizer.books) return organizer;
-  return parseOrganizer({ ...organizer, books });
+  if (books.length > 3000) throw new AppError(422, "书架最多可记录 3000 部作品");
+  // The action is already validated. Do not deserialize the rest of a large
+  // bookshelf every time the offline overlay replays a single change.
+  return { ...organizer, books };
 }

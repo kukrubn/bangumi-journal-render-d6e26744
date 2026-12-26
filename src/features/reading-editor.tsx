@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { Bookmark, CircleStop, ExternalLink, Pencil, Play, Trash2 } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { Bookmark, ExternalLink, Pencil, Trash2 } from "lucide-react";
+import { ReadingTimer, SessionSummary, useReadingTimer } from "./reading-timer";
+import { emptyExtra } from "@/lib/domain/reading-extra";
 import { Modal } from "@/components/ui/dialog";
 import { operationId } from "@/lib/client";
 import { title, shanghaiDay, type Entry } from "@/lib/domain/library";
@@ -29,9 +31,17 @@ export const locationOf = (book: Book) =>
     .join(" · ");
 
 type Common = { book: Book; busy: boolean; disabled: boolean; error: string; close: () => void };
-type Commit = (next: Book, logProgress?: boolean) => void;
+type Commit = (next: Book, logProgress?: boolean, afterSave?: () => void) => void;
 type Field = "chapter" | "volume" | "totalChapters" | "totalVolumes" | "latestChapter";
-function PositionField({ book, field }: { book: Book; field: Field }) {
+function PositionField({
+  book,
+  field,
+  onChapter,
+}: {
+  book: Book;
+  field: Field;
+  onChapter?: (n: number) => void;
+}) {
   const unit = unitOf(book);
   const label = {
     chapter: "已读" + unit + "数",
@@ -47,6 +57,7 @@ function PositionField({ book, field }: { book: Book; field: Field }) {
       {label[field]}
       <input
         name={field}
+        onChange={onChapter ? (e) => onChapter(Number(e.target.value)) : undefined}
         type="number"
         inputMode={decimal ? "decimal" : "numeric"}
         step={decimal ? "0.01" : 1}
@@ -60,10 +71,10 @@ function PositionField({ book, field }: { book: Book; field: Field }) {
   );
 }
 
-function Position({ book }: { book: Book }) {
+function Position({ book, onChapter }: { book: Book; onChapter?: (n: number) => void }) {
   return (
     <div className="form-pair">
-      <PositionField book={book} field="chapter" />
+      <PositionField book={book} field="chapter" onChapter={onChapter} />
       <PositionField book={book} field="volume" />
     </div>
   );
@@ -390,74 +401,59 @@ export function ReadingEditor({
   );
 }
 
-function elapsedMinutes(start: number | null) {
-  return start === null ? 0 : Math.max(0, Math.round((Date.now() - start) / 60000));
-}
-
-function Stopwatch({
-  start,
-  onToggle,
-  disabled,
-}: {
-  start: number | null;
-  onToggle: () => void;
-  disabled: boolean;
-}) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (start === null) return;
-    const interval = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(interval);
-  }, [start]);
-  const seconds = start === null ? 0 : Math.max(0, Math.floor((Date.now() - start) / 1000));
-  return (
-    <button className="btn neutral small" type="button" onClick={onToggle} disabled={disabled}>
-      {start === null ? (
-        <>
-          <Play size={15} />
-          开始计时
-        </>
-      ) : (
-        <>
-          <CircleStop size={15} />
-          停止 {Math.floor(seconds / 60)}∶{String(seconds % 60).padStart(2, "0")}
-        </>
-      )}
-    </button>
-  );
-}
-
 export function ReadingProgress({
   book,
+  ownerId,
   busy,
   error,
   disabled,
   close,
   commit,
   anime,
-}: Common & { commit: Commit; anime: Entry | undefined }) {
-  const [start, setStart] = useState<number | null>(null);
-  const [minutes, setMinutes] = useState("0");
+}: Common & { ownerId: string; commit: Commit; anime: Entry | undefined }) {
+  const timer = useReadingTimer(ownerId, book.id);
+  const [chapter, setChapter] = useState(book.chapter);
+  const [words, setWords] = useState("0");
+  const [average, setAverage] = useState(String(book.extra?.wordsPerChapter ?? ""));
+  const unit = unitOf(book);
+  const needsAverage = !!book.extra?.goal && book.extra.goalUnit === "words";
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy || disabled) return;
+    if (timer.active) {
+      timer.change("finish");
+      e.currentTarget.querySelector(".reader-clock")?.scrollIntoView({ block: "start" });
+      return;
+    }
     const f = new FormData(e.currentTarget);
     const chapter = Number(f.get("chapter")),
       volume = Number(f.get("volume"));
-    const time = Number(minutes) + elapsedMinutes(start),
-      words = Number(f.get("words"));
-    const started = chapter > book.chapter || volume > book.volume || time > 0 || words > 0;
-    commit(
-      {
-        ...book,
-        chapter,
-        volume,
-        minutes: book.minutes + time,
-        words: book.words + words,
-        status: started && book.status !== "completed" ? "reading" : book.status,
-      },
-      !f.has("correction"),
-    );
+    const time = Number(timer.minutes),
+      actual = Number(words);
+    const started = chapter > book.chapter || volume > book.volume || time > 0 || actual > 0;
+    const body = String(f.get("reflection") ?? "").trim();
+    const value = average ? Number(average) : null;
+    const next: Book = {
+      ...book,
+      chapter,
+      volume,
+      minutes: book.minutes + time,
+      words: book.words + actual,
+      status: started && book.status !== "completed" ? "reading" : book.status,
+    };
+    if (value !== (book.extra?.wordsPerChapter ?? null))
+      next.extra = { ...(book.extra ?? emptyExtra()), wordsPerChapter: value };
+    if (body)
+      next.notes = [
+        {
+          id: operationId(),
+          day: shanghaiDay(),
+          location: locationOf(next),
+          body,
+        },
+        ...book.notes,
+      ];
+    commit(next, !f.has("correction"), timer.clear);
   }
   return (
     <Modal title="记进度" busy={busy} onClose={close} description={book.title}>
@@ -468,9 +464,21 @@ export function ReadingProgress({
               关联动画 · 《{title(anime)}》已看 {anime.watched_episodes} 集
             </p>
           )}
-          <Position book={book} />
+          <ReadingTimer ownerId={ownerId} timer={timer} disabled={busy || disabled}>
+            {book.url && <ReadLink book={book} />}
+          </ReadingTimer>
+          {timer.finished && (
+            <SessionSummary
+              book={book}
+              chapter={chapter}
+              minutes={Number(timer.minutes)}
+              words={Number(words)}
+              average={Number(average) || null}
+            />
+          )}
+          <Position book={book} onChapter={setChapter} />
           <p className="hint">
-            卷数与{unitOf(book)}数分别累计。{book.kind === "manga" ? "番外可填 12.5 话。" : ""}
+            卷数与{unit}数分别累计。{book.kind === "manga" ? "番外可填 12.5 话。" : ""}
           </p>
           <div className="form-pair">
             <label>
@@ -479,36 +487,71 @@ export function ReadingProgress({
                 type="number"
                 inputMode="numeric"
                 min={0}
+                max={10000000 - book.minutes}
                 name="minutes"
-                value={minutes}
-                onChange={(e) => setMinutes(e.target.value)}
+                value={timer.minutes}
+                readOnly={timer.active}
+                onChange={(e) => timer.edit(e.target.value)}
               />
             </label>
             <label>
               本次阅读字数
-              <input type="number" inputMode="numeric" min={0} name="words" defaultValue={0} />
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={10000000000 - book.words}
+                name="words"
+                value={words}
+                onChange={(e) => setWords(e.target.value)}
+              />
             </label>
           </div>
-          <div className="reading-session">
-            <Stopwatch
-              disabled={busy || (disabled && start === null)}
-              start={start}
-              onToggle={() => {
-                if (start === null) setStart(Date.now());
-                else {
-                  setMinutes(String(Number(minutes) + elapsedMinutes(start)));
-                  setStart(null);
-                }
-              }}
+          {book.kind === "novel" && (
+            <label>
+              平均每章字数
+              <input
+                name="wordsPerChapter"
+                type="number"
+                min={1}
+                max={1000000}
+                inputMode="numeric"
+                value={average}
+                required={needsAverage}
+                placeholder="留空不估算"
+                onChange={(e) => setAverage(e.target.value)}
+              />
+              {needsAverage && (
+                <small className="hint">养书字数目标正在使用此值，请先调整目标再清空。</small>
+              )}
+            </label>
+          )}
+          {!timer.finished &&
+            !timer.active &&
+            (chapter > book.chapter || Number(words) > 0 || Number(timer.minutes) > 0) && (
+              <SessionSummary
+                book={book}
+                chapter={chapter}
+                minutes={Number(timer.minutes)}
+                words={Number(words)}
+                average={Number(average) || null}
+              />
+            )}
+          <label>
+            本次感想
+            <textarea
+              name="reflection"
+              rows={2}
+              maxLength={4000}
+              placeholder="选填，保存到书签与笔记"
             />
-            {book.url && <ReadLink book={book} />}
-          </div>
-          <p className="hint">
-            停止计时或保存时，计时结果按分钟四舍五入，加到本次时长里。关闭弹窗会丢弃未保存的计时。
-          </p>
+          </label>
           <Correction />
         </div>
-        <Footer {...{ busy, error, disabled, close }} label="保存进度" />
+        <Footer
+          {...{ busy, error, disabled, close }}
+          label={timer.active ? "查看总结" : "保存进度"}
+        />
       </form>
     </Modal>
   );

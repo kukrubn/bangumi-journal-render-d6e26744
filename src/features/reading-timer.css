@@ -1,0 +1,115 @@
+.reader-clock,
+.reader-totals {
+  display: grid;
+  min-width: 0;
+  gap: 0.72rem;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.9rem;
+  background: var(--control);
+  scroll-margin-top: 6.1rem;
+}
+.reader-clock-mode,
+.reader-clock-face,
+.timer-pending button,
+.reader-totals > div {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.reader-clock-mode {
+  background: var(--surface);
+  border-radius: 0.68rem;
+  padding: 0.23rem;
+  gap: 0.15rem;
+}
+.reader-clock-mode button {
+  flex: 1;
+  padding: 0.25rem;
+  min-height: 2.35rem;
+  font-size: 0.86rem;
+  color: var(--muted);
+  border-radius: 0.5rem;
+}
+.reader-clock-mode button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--tint);
+  font-weight: 700;
+}
+.reader-clock-face {
+  justify-content: space-between;
+  color: var(--accent);
+  flex-wrap: wrap;
+}
+.reader-clock-face strong {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(1.35rem, 6vw, 1.8rem);
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+}
+.reader-clock .reading-link {
+  margin-left: auto;
+  min-height: 2.5rem;
+}
+.reader-clock details summary {
+  cursor: pointer;
+  font-size: 0.84rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+.reader-clock details label {
+  margin-block: 0.5rem;
+}
+.reader-totals {
+  gap: 0.48rem;
+  color: var(--accent);
+  background: linear-gradient(115deg, var(--tint), var(--control));
+  font-size: 0.9rem;
+}
+.reader-totals > div {
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+.reader-totals span {
+  border-radius: 0.52rem;
+  color: var(--ink);
+  background: var(--surface);
+  padding: 0.2rem 0.48rem;
+}
+.timer-pending {
+  display: grid;
+  gap: 0.4rem;
+  margin-bottom: 0.9rem;
+}
+.timer-pending button {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 0.5rem 0.8rem;
+  min-width: 0;
+  min-height: 2.9rem;
+  font-size: 0.91rem;
+  color: var(--accent);
+  background: var(--tint);
+}
+.timer-pending span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.timer-pending strong {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 400px) {
+  .reader-clock,
+  .reader-totals {
+    padding: 0.7rem;
+  }
+  .reader-clock .btn {
+    padding-inline: 0.65rem;
+  }
+  .timer-pending button {
+    font-size: 0.84rem;
+  }
+}

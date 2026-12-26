@@ -27,7 +27,7 @@ test("漫画半话、上海日期、计时合并、初始进度和校正分开",
   assert.equal(plus.status, "reading");
   const again = editBook(plus, { ...plus, volume: 1, minutes: 8, chapter: 14 }, true, day).book!;
   assert.deepEqual(again.events, [
-    { day: "2026-06-02", volumes: 1, chapters: 1.5, minutes: 8, words: 0 },
+    { day: "2026-06-02", volumes: 1, chapters: 2, minutes: 8, words: 0 },
   ]);
   assert.equal(plus.events[0].chapters, 1);
   assert.deepEqual(editBook(again, { ...again, chapter: 50 }, false).book?.events, again.events);

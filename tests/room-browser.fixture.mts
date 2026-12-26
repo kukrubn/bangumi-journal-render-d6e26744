@@ -12,6 +12,13 @@ export async function checkRoom(page: Page, origin: string) {
   await page.goto(home);
   await page.locator(".room-scene img").evaluate((img: HTMLImageElement) => img.decode());
   assert.equal(await page.locator(".room-target:visible").count(), 5);
+  const scene = page.locator(".room-scene");
+  const light = await scene.getAttribute("data-light");
+  await page.locator(".room-lamp").click();
+  assert.notEqual(await scene.getAttribute("data-light"), light);
+  await page.locator(".room-cat").click();
+  await page.locator(".room-tip-cat").waitFor();
+  await page.locator(".room-cat-stretch").waitFor({ state: "attached" });
   await page.locator(".room-tv").click();
   await entrance.locator(".crt-beam").waitFor({ state: "attached" });
   await button("跳过入场动画").evaluate((el: HTMLElement) => el.click());
@@ -37,6 +44,7 @@ export async function checkRoom(page: Page, origin: string) {
             seed: {
               title: "测试漫画",
               bangumiId: 305429,
+              latestChapter: queries.length > 2 ? 42 : 20,
               format: "jp_manga",
               kind: "manga",
               author: q.has("title") ? null : "海风",
@@ -58,6 +66,13 @@ export async function checkRoom(page: Page, origin: string) {
   await button("保存漫画").click();
   await page.getByRole("article", { name: "测试漫画", exact: true }).waitFor();
 
+  await button("追更设置 测试漫画").click();
+  await page.getByLabel("进入追更或养书中心时自动核对").check();
+  await button("采用 42 话").click();
+  assert.equal(await field("latestChapter").inputValue(), "42");
+  await button("保存设置").click();
+  assert.equal(queries.length, 3);
+
   await button("兴趣空间").click();
   await page.locator(".room-book").click();
   await entrance.locator(".bound-book").waitFor({ state: "attached" });
@@ -67,13 +82,15 @@ export async function checkRoom(page: Page, origin: string) {
   await button("补录").click();
   assert.equal(await field("url").inputValue(), "https://ncode.syosetu.com/n1234ab/");
   assert.equal(await field("format").inputValue(), "jp_web");
-  assert.equal(queries.length, 2);
+  assert.equal(queries.length, 3);
   await button("取消").click();
   await page.emulateMedia({ reducedMotion: "reduce" });
   await button("漫画").click();
   await page.locator(".reading-manga").waitFor();
   assert.equal(await entrance.count(), 0);
   await page.goto(home + "/settings");
+  await page.getByLabel("书房光线").selectOption("night");
+  await page.getByLabel("窗外季节").selectOption("winter");
   await page.getByLabel("默认启动板块").selectOption("novel");
   await page.getByLabel("入场动画").selectOption("off");
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -81,6 +98,7 @@ export async function checkRoom(page: Page, origin: string) {
   await page.locator(".reading-novel").waitFor();
   assert.equal(await entrance.count(), 0);
   await button("兴趣空间").click();
+  await page.locator('.room-scene[data-light="night"]').waitFor();
   await page.locator(".room-stats").click();
   await page.locator(".dashboard-head").waitFor();
   await page.goto(home + "#room");

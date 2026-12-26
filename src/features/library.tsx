@@ -556,6 +556,10 @@ export function Library({
               />
             ) : media.active === "room" ? (
               <Room
+                ownerId={ownerId}
+                board={board}
+                reminders={organizer.reminders}
+                today={today}
                 media={media}
                 entries={entries}
                 books={books}
@@ -566,6 +570,7 @@ export function Library({
               <>
                 <ReadingHero books={selected} novel={media.active === "novel"} />
                 <ReadingShelf
+                  ownerId={ownerId}
                   key={media.active}
                   kind={media.active}
                   books={selected}
