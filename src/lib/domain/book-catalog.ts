@@ -13,6 +13,7 @@ export type BookSeed = Partial<
     | "cover"
     | "url"
     | "bangumiId"
+    | "neodbId"
     | "totalVolumes"
     | "totalChapters"
     | "latestChapter"
@@ -89,7 +90,9 @@ export function lookupTerm(raw: string, selected: BookProvider, asTitle = false)
   if (!asTitle && selected === "neodb" && neoId.test(value))
     return { provider: selected, q: value, byId: true };
   if (
-    /(?:[a-z]+:\/\/|^(?:\/\/|https?:|javascript:|file:|data:)|[\w.-]+\.[a-z]{2,}\/)/i.test(value)
+    /(?:[a-z]+:\/\/|^(?:\/\/|https?:|javascript:|file:|data:|mailto:|blob:|content:)|[\w.-]+\.[a-z]{2,}[/?#]|[?&#](?:access_token|token|key|session|password|secret)=)/i.test(
+      value,
+    )
   ) {
     try {
       const url = new URL(value.includes("://") ? value : "https://" + value);
@@ -119,7 +122,7 @@ export function bookQuery(params: URLSearchParams) {
   const page = integer(params.get("page"), 1, 20, "页码") ?? 1;
   const term = lookupTerm(params.get("q") ?? "", provider, params.get("title") === "1");
   if (term.byId && page !== 1) throw new AppError(422, "条目无需分页");
-  return { ...term, kind, page } as const;
+  return { ...term, kind, page, refresh: term.byId && params.get("refresh") === "1" } as const;
 }
 
 const object = (raw: unknown): Record<string, unknown> =>
@@ -148,7 +151,7 @@ function labels(raw: unknown): string[] {
     ...new Set(raw.map((x) => clean(object(x).name ?? x, 32)).filter((x): x is string => !!x)),
   ];
 }
-function image(raw: unknown, provider: BookProvider) {
+export function catalogImage(raw: unknown, provider: BookProvider) {
   try {
     const u = new URL(httpUrl(raw) || "");
     if (
@@ -166,6 +169,8 @@ function image(raw: unknown, provider: BookProvider) {
     )
       return null;
     u.protocol = "https:";
+    u.hash = "";
+    if (!/^\?v=\d+$/.test(u.search)) u.search = "";
     return u.href;
   } catch {
     return null;
@@ -237,7 +242,7 @@ export function bangumiBook(raw: unknown, kind: ReadingKind): BookHit | null {
   const images = object(v.images);
   const cover =
     ["common", "large", "medium", "small", "grid"]
-      .map((size) => image(images[size], "bangumi"))
+      .map((size) => catalogImage(images[size], "bangumi"))
       .find(Boolean) ?? null;
   // The database's total_episodes counts catalogued records. It is not a
   // release cursor. A serial's current count must not trigger completion.
@@ -280,9 +285,67 @@ export function neoBook(raw: unknown, kind: ReadingKind): BookHit | null {
       original: original === title ? null : original,
       author: names(v.author),
       format,
-      cover: image(v.cover_image_url, "neodb"),
+      cover: catalogImage(v.cover_image_url, "neodb"),
+      neodbId: id,
       url,
       tags: tags.slice(0, 12),
     },
   };
+}
+
+// Treat persisted browser data like any other input. Project only the public
+// preview fields. Never keep a reading address, tracking parameters or a draft.
+export function publicBookPage(
+  value: unknown,
+  provider: BookProvider,
+  kind: ReadingKind,
+): BookPage {
+  const raw = object(value);
+  if (!Array.isArray(raw.items) || raw.items.length > pageSize || typeof raw.more !== "boolean")
+    throw new AppError(502, "图书目录格式已变化，请重试");
+  const items = raw.items.map((item) => {
+    const hit = object(item),
+      data = object(hit.seed);
+    const title = clean(data.title),
+      label = clean(hit.label, 80);
+    const id = count(data.bangumiId, 2147483647);
+    const neo =
+      typeof hit.url === "string" &&
+      /^https:\/\/neodb\.social\/book\/([a-zA-Z0-9]{22})$/.exec(hit.url)?.[1];
+    const bgm = provider === "bangumi";
+    if (
+      !title ||
+      !label ||
+      typeof hit.url !== "string" ||
+      (bgm
+        ? !id || hit.url !== "https://bgm.tv/subject/" + id
+        : !neo || (data.neodbId && data.neodbId !== neo))
+    )
+      throw new AppError(502, "图书来源不匹配，请重试");
+    const formats =
+      kind === "manga" ? ["cn_manga", "jp_manga", "kr_manga"] : ["light_novel", "cn_web", "jp_web"];
+    const seed: BookSeed = {
+      title,
+      original: clean(data.original),
+      author: clean(data.author, 160),
+      artist: clean(data.artist, 160),
+      cover: catalogImage(data.cover, provider),
+      format:
+        typeof data.format === "string" && formats.includes(data.format)
+          ? (data.format as Format)
+          : "other",
+      publication:
+        typeof data.publication === "string" &&
+        ["ongoing", "finished", "hiatus"].includes(data.publication)
+          ? (data.publication as Publication)
+          : "unknown",
+      totalVolumes: count(data.totalVolumes),
+      totalChapters: count(data.totalChapters),
+      latestChapter: count(data.latestChapter),
+      tags: labels(data.tags).slice(0, 12),
+      ...(bgm ? { bangumiId: id } : { neodbId: neo as string, url: hit.url }),
+    };
+    return { url: hit.url, label, seed };
+  });
+  return { items, more: raw.more, fallback: raw.fallback === true };
 }

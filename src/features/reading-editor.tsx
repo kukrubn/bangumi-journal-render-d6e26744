@@ -6,6 +6,8 @@ import { ReadingTimer, SessionSummary, useReadingTimer } from "./reading-timer";
 import { emptyExtra } from "@/lib/domain/reading-extra";
 import { Modal } from "@/components/ui/dialog";
 import { BookCoverPicker } from "./reading-cover-picker";
+import { CatalogRefresh } from "./catalog-refresh";
+import { sourceOf } from "@/lib/domain/catalog-selection";
 import { operationId } from "@/lib/client";
 import { title, httpUrl, shanghaiDay, type Entry } from "@/lib/domain/library";
 import type { Book, ReadingKind, ReadingNote } from "@/lib/domain/reading";
@@ -137,6 +139,7 @@ export function ReadingEditor({
   const [customCover, setCustomCover] = useState(book.customCover);
   const [processingCover, setProcessingCover] = useState(false);
   const [linkedCover, setLinkedCover] = useState(book.cover);
+  const source = sourceOf(book);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy || disabled || deleting || processingCover) return;
@@ -148,6 +151,7 @@ export function ReadingEditor({
     const status = f.get("status") as Book["status"];
     const started = chapter > book.chapter || volume > book.volume;
     const draft = { ...book };
+    if (source?.provider === "neodb") draft.neodbId = source.q;
     if (customCover) draft.customCover = customCover;
     else delete draft.customCover;
     commit(
@@ -169,14 +173,17 @@ export function ReadingEditor({
         rating: num("rating"),
         minutes: Number(f.get("minutes")),
         words: Number(f.get("words")),
-        tags: [
-          ...new Set(
-            (text("tags") ?? "")
-              .split(/[,，、\n]/)
-              .map((t) => t.trim())
-              .filter(Boolean),
-          ),
-        ],
+        tags:
+          f.get("tags") === book.tags.join("，")
+            ? book.tags
+            : [
+                ...new Set(
+                  (text("tags") ?? "")
+                    .split(/[,，、\n]/)
+                    .map((t) => t.trim())
+                    .filter(Boolean),
+                ),
+              ],
         status: started && status === "planned" && book.status === "planned" ? "reading" : status,
         format: f.get("format") as Book["format"],
         publication: f.get("publication") as Book["publication"],
@@ -188,6 +195,15 @@ export function ReadingEditor({
     <Modal title={(create ? "添加" : "编辑") + name} busy={busy} onClose={close} wide>
       <form className="reading-form" onSubmit={submit}>
         <div className="modal-body fields">
+          {!create && source && (
+            <CatalogRefresh
+              book={book}
+              source={source}
+              busy={busy || disabled || deleting || processingCover}
+              onCover={setLinkedCover}
+              publications={publications}
+            />
+          )}
           <label>
             书名
             <input

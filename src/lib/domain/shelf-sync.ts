@@ -117,6 +117,7 @@ export function cleanAction(input: unknown, now = Date.now()): Action {
           : p.coverAware === true
             ? { coverAware: true as const }
             : {}),
+        ...(!noteChange && p.studioAware === true ? { studioAware: true as const } : {}),
       };
     }
     case "progress":

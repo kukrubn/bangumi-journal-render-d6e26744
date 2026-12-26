@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 import type { Reply } from "../src/lib/domain/shelf-sync.ts";
+import { editBook, newBook, type BookAction } from "../src/lib/domain/reading.ts";
+import { emptyExtra } from "../src/lib/domain/reading-extra.ts";
+import { blank } from "../src/lib/domain/reading-bookcase.ts";
 import { checkSyncedCovers } from "./reading-cover-browser.fixture.mts";
 
 // Two independent browser contexts signed into the same temporary member.
@@ -185,6 +188,94 @@ export async function checkReadingSync(desktop: Page, mobile: Page, admin: Page)
     assert.deepEqual(after.shelf.entries, initial.shelf.entries);
     assert.deepEqual(after.shelf.organizer?.series, initial.shelf.organizer?.series);
     assert.deepEqual(after.shelf.organizer?.reminders, initial.shelf.organizer?.reminders);
+
+    // Two independent rejected creates. Retrying the second must not resume or
+    // discard the first. The queue and the original action id survive a reload.
+    const attempts = new Map<string, string>();
+    await desktop.route("**/api/library/sync*", async (route) => {
+      const req = route.request();
+      const action = req.method() === "POST" ? req.postDataJSON()?.action : undefined;
+      const key = action?.book?.title;
+      if (key?.startsWith("暂存") && action.expected === null) {
+        if (!attempts.has(key)) {
+          attempts.set(key, action.id);
+          await route.fulfill({ status: 422, json: { error: "书目待核对" } });
+          return;
+        }
+        assert.equal(action.id, attempts.get(key));
+      }
+      await route.fallback();
+    });
+    const groups = desktop.getByLabel("未同步记录").filter({ visible: true }).first();
+    for (const key of ["暂存甲", "暂存乙"]) {
+      await button(desktop, "手动添加").click();
+      await field("title").fill(key);
+      await button(desktop, "保存小说").click();
+      await groups.waitFor();
+      await desktop.waitForFunction(
+        (k) =>
+          Array.from(document.querySelectorAll(".sync-notice option")).some((el) =>
+            el.textContent?.includes(k),
+          ),
+        key,
+      );
+    }
+    await desktop.reload();
+    await groups.selectOption({ index: 1 });
+    await button(desktop, "重试此组").click();
+    await desktop.getByRole("article", { name: "暂存乙", exact: true }).waitFor();
+    await desktop.waitForFunction(
+      () => document.querySelector(".sync-notice select")?.childElementCount === 1,
+    );
+    desktop.once("dialog", (d) => void d.accept());
+    await button(desktop, "保留云端记录").click();
+    await status(desktop);
+    assert.deepEqual(
+      (await full(mobile)).books.map((b) => b.title),
+      ["暂存乙"],
+    );
+    await button(desktop, "编辑 暂存乙").click();
+    await editor.getByRole("button", { name: "删除", exact: true }).click();
+    await save("确认删除");
+
+    // The owner-scoped RPC must preserve cabinet/volume data across devices
+    // and reject older offline queue entries that would silently drop them.
+    const write = async (action: BookAction) =>
+      desktop.request.post(origin + "/api/library/sync?reading=2", {
+        headers: { "X-Journal-Owner": initial.uid },
+        data: { cursor: null, action },
+      });
+    const draft = { ...newBook("novel"), title: "卷册验收" };
+    const creation = editBook(undefined, {
+      ...draft,
+      extra: {
+        ...emptyExtra(),
+        cabinets: [{ name: "东窗", position: 4 }],
+        volumes: [
+          {
+            ...blank(draft, 1),
+            id: crypto.randomUUID(),
+            owned: true,
+            priceCents: 1250,
+            edition: "限定版",
+            spineText: "春",
+          },
+        ],
+      },
+    });
+    assert.equal((await write(creation)).status(), 200);
+    const first = (await full(mobile)).books[0];
+    assert.deepEqual(first.extra, creation.book?.extra);
+    assert.equal((await full(admin)).books.length, 0);
+    const legacy = editBook(first, { ...first, extra: emptyExtra() });
+    delete legacy.studioAware;
+    assert.equal((await write(legacy)).status(), 409);
+    const advance = editBook(first, { ...first, chapter: 1 });
+    assert.equal((await write(advance)).status(), 200);
+    const second = (await full(mobile)).books[0];
+    assert.equal(second.extra?.volumes[0].priceCents, 1250);
+    assert.deepEqual(second.extra?.cabinets, first.extra?.cabinets);
+    assert.equal((await write(editBook(second, null))).status(), 200);
 
     // Restore a failed v1.4 create without making users discard their only local copy.
     const title = "妹妹人生",

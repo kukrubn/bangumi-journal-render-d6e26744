@@ -51,7 +51,7 @@ export async function upstream(
 ): Promise<unknown> {
   const key = path + JSON.stringify(payload ?? null),
     hit = cache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
+  if (ttl > 0 && hit && hit.expires > Date.now()) return hit.value;
   // Share only anonymous, cacheable catalogue reads. Account and collection reads keep their own session.
   if (db || ttl <= 0) return fetchUpstream(db, path, ttl, payload, budget, key);
   const active = pending.get(key);

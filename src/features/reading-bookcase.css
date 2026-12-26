@@ -1,0 +1,380 @@
+.case-tools,
+.case-suggest,
+.case-range,
+.spine-pictures,
+.spine-swatches,
+.series-ledger,
+.case-screen header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.52rem;
+}
+.case-tools select {
+  flex: 1;
+  min-width: 6rem;
+}
+.case-tools button {
+  min-height: 2.6rem;
+}
+.case-total {
+  display: grid;
+  grid-template-columns: 1fr 1fr minmax(0, 1.5fr);
+  margin: 0.8rem 0 0.4rem;
+  padding: 0.9rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: linear-gradient(115deg, var(--surface), var(--tint));
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.case-total div + div {
+  border-left: 1px solid var(--line);
+}
+.case-total strong {
+  display: block;
+  font-size: clamp(1rem, 3vw, 1.42rem);
+  font-weight: 710;
+  color: var(--accent);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.case-total small {
+  color: var(--muted);
+  font-size: 0.79rem;
+}
+.case-empty {
+  color: var(--muted);
+  padding: 2rem 0.65rem;
+  display: grid;
+  place-items: center;
+  gap: 0.65rem;
+}
+.series-ledger {
+  font-size: 0.78rem;
+  color: #ffedc9;
+  gap: 0.38rem 0.7rem;
+  overflow-wrap: anywhere;
+}
+.series-ledger details {
+  max-width: 100%;
+}
+.series-ledger summary {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.21em;
+}
+.series-ledger details p {
+  padding: 0.65rem;
+  background: #0003;
+  border-radius: 0.5rem;
+  max-height: 6rem;
+  overflow: auto;
+}
+.series-ledger strong {
+  font-variant-numeric: tabular-nums;
+}
+.case-range {
+  font-size: 0.81rem;
+  justify-content: center;
+  padding: 0.3rem 0;
+}
+.case-range input {
+  width: 5rem;
+  color: var(--ink);
+  font-size: 0.82rem;
+  padding: 0.35rem;
+}
+.case-range button {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+}
+.case-cost .hint {
+  margin-top: 0.6rem;
+}
+.case-places {
+  display: grid;
+  gap: 0.76rem;
+  min-width: 0;
+}
+.case-places > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(4.8rem, 24%) auto;
+  align-items: end;
+  gap: 0.36rem;
+}
+.case-places .icon-btn {
+  min-height: 2.6rem;
+}
+.case-suggest {
+  max-height: 9rem;
+  overflow: auto;
+}
+.case-suggest button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.spine-workbench {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.9rem;
+}
+.spine-swatches {
+  margin-block: 0.5rem;
+  gap: 0.28rem;
+}
+.spine-swatch,
+.spine-swatches input[type="color"] {
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  width: 2rem;
+  min-height: 2rem;
+  height: 2rem;
+  padding: 0.1rem;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+.spine-swatch[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.spine-swatches input[type="color"] {
+  border-radius: 0.32rem;
+}
+.spine-pictures {
+  margin-block: 0.6rem;
+  min-width: 0;
+}
+.spine-pictures label:first-child {
+  position: relative;
+  cursor: pointer;
+}
+.spine-pictures label:last-child {
+  flex-basis: 100%;
+}
+.spine-pictures input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.spine-pictures label:first-child:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.spine-pictures [aria-pressed="true"] {
+  outline: 1px solid var(--accent);
+}
+.spine-ink {
+  position: absolute;
+  inset: 1px;
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  object-fit: cover;
+  border-radius: inherit;
+  opacity: 0.72;
+  pointer-events: none;
+}
+.spine-copy:has(.spine-ink) > :not(img) {
+  position: relative;
+  color: white;
+  text-shadow: 0 1px 2px #000;
+  background: #14100e9e;
+  border-radius: 0.2rem;
+  padding: 0.1rem 0.16rem;
+}
+.spine-copy:has(.spine-ink) > b {
+  flex: none;
+  padding: 0.26rem 0.05rem;
+}
+.spine-copy[data-held="false"][style] {
+  background: var(--jacket);
+  outline: 1px dashed var(--spine-ink);
+  outline-offset: -0.22rem;
+}
+.spine-copy.sample-spine {
+  pointer-events: none;
+  text-align: center;
+}
+.volume-model {
+  width: 100%;
+  container-type: inline-size;
+  position: relative;
+  aspect-ratio: 5/7;
+  transform-origin: left center;
+}
+.volume-model .spine-jacket {
+  width: 100%;
+  height: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  text-align: center;
+  align-content: center;
+  gap: 0.4rem;
+}
+.volume-model .spine-jacket strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+.volume-model .spine-jacket:has(strong) {
+  padding: 12% 10%;
+  color: #ffecc5;
+  background:
+    radial-gradient(ellipse at 30% 0%, #ffe68a26, transparent 65%),
+    linear-gradient(145deg, var(--deep), color-mix(in srgb, var(--solid), #221708 42%));
+}
+.volume-model .spine-jacket:has(strong)::before {
+  content: "";
+  position: absolute;
+  inset: 6% 6% 6% 12%;
+  border: 1px solid #fcd48780;
+  outline: 1px solid #fcd48740;
+  outline-offset: 2px;
+}
+.volume-model .spine-jacket:has(strong) svg {
+  width: 22cqw;
+  height: auto;
+  stroke-width: 1.2;
+}
+.volume-model .spine-jacket:has(strong) strong {
+  font:
+    600 clamp(0.68rem, 10cqw, 1.65rem) / 1.45 "STSong",
+    "SimSun",
+    serif;
+  padding: 0.2rem;
+}
+.volume-model .model-edge {
+  display: none;
+}
+.volume-model.spine-flight {
+  transform-style: preserve-3d;
+  position: fixed;
+  z-index: 200;
+  pointer-events: none;
+}
+.spine-flight .model-edge {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 37%;
+  height: 100%;
+  display: flex;
+  transform-origin: left;
+  transform: rotateY(-90deg) translateX(-100%);
+  transition: none;
+  text-align: center;
+}
+.spine-flight .model-edge b {
+  font-size: 11cqw;
+  max-height: 90cqw;
+}
+.spine-flight .model-edge em {
+  font-size: 9cqw;
+  min-width: 0;
+}
+body:has(.case-screen[open]) {
+  overflow: hidden;
+}
+.case-screen[open] {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  background: radial-gradient(ellipse at top, #543a29, #24170f);
+  color: #fff7e0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.case-screen::backdrop {
+  background: #24170f;
+}
+.case-screen header {
+  width: min(100%, 93rem);
+  margin: auto;
+  padding: 0.3rem 1rem;
+  position: relative;
+  z-index: 2;
+  flex-wrap: nowrap;
+}
+.case-screen header h2 {
+  flex: 1;
+  font:
+    650 1.1rem/1.4 "STSong",
+    "SimSun",
+    serif;
+  letter-spacing: 0.09em;
+  overflow-wrap: anywhere;
+}
+.case-screen header button {
+  color: inherit;
+}
+.case-viewport {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.7rem clamp(0.42rem, 3vw, 2.2rem) 1.5rem;
+}
+.case-viewport .spine-wood {
+  margin: auto;
+  max-width: 90rem;
+}
+.case-viewport .spine-top h3 {
+  font-size: 0.95rem;
+  font-weight: 650;
+  padding-top: 1rem;
+  overflow-wrap: anywhere;
+}
+.case-viewport .show-entire-grid {
+  color: inherit;
+}
+.case-viewport .spine-copy {
+  height: clamp(11.5rem, 32vh, 17rem);
+  width: clamp(3rem, 8vh, 4.4rem);
+}
+.case-viewport .spine-copy b {
+  font-size: clamp(0.92rem, 1.9vh, 1.16rem);
+  max-height: 75%;
+}
+.case-zoom {
+  position: absolute;
+  inset: 0;
+  background: #160d08d9;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 0.8rem;
+  width: 100%;
+}
+.case-zoom .volume-model {
+  width: min(70vw, 43svh, 26rem);
+  margin-top: 1.4rem;
+}
+.case-zoom .spine-jacket strong {
+  font-size: clamp(1rem, 3vw, 1.6rem);
+  padding: 1rem;
+}
+.case-zoom > strong {
+  width: min(90%, 38rem);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.case-zoom > small {
+  color: #ffeab5;
+  overflow: hidden;
+  max-width: 85%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

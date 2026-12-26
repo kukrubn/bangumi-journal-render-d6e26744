@@ -1,13 +1,21 @@
 import "server-only";
 import { AppError } from "@/lib/domain/library";
-import { legacyCoverConflict, mayDropLegacyCover, type BookAction } from "@/lib/domain/reading";
+import {
+  legacyBookConflict,
+  mayDropLegacyCover,
+  parseBook,
+  type BookAction,
+} from "@/lib/domain/reading";
 import { databaseError, type Owner } from "@/lib/supabase/server";
 import type { Json } from "@/types/database";
 
 export async function saveReading({ db }: Owner, action: BookAction) {
-  // A legacy client drops unknown fields during form validation. An omitted
-  // image can only mean "remove" for a client that knows about custom covers.
-  if (mayDropLegacyCover(action)) {
+  // Old offline queues may omit custom covers, provenance or per-volume data.
+  // The RPC checks this same revision atomically. Let it handle duplicate deliveries.
+  if (
+    mayDropLegacyCover(action) ||
+    (!action.studioAware && action.expected && action.book && !action.noteChange)
+  ) {
     const current = await db.rpc("reading_book", { p_id: action.entryId });
     if (current.error) databaseError(current.error);
     const row = current.data;
@@ -16,10 +24,11 @@ export async function saveReading({ db }: Owner, action: BookAction) {
       typeof row === "object" &&
       !Array.isArray(row) &&
       typeof row.revision === "string" &&
-      row.revision.toLowerCase() === action.expected?.toLowerCase() &&
-      row.customCover
-    )
-      throw new AppError(409, legacyCoverConflict);
+      row.revision.toLowerCase() === action.expected?.toLowerCase()
+    ) {
+      const conflict = legacyBookConflict(action, parseBook(row));
+      if (conflict) throw new AppError(409, conflict);
+    }
   }
   const { error } = await db.rpc("write_reading_action", { p_action: action as Json });
   if (error?.code === "PJ409")

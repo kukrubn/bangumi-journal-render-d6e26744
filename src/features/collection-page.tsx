@@ -28,6 +28,7 @@ import { ProfilePanel, PasswordPanel } from "./account-panel";
 import { InvitePanel } from "./invite-panel";
 import { InstallApp } from "./pwa-install";
 import { BackupPanel } from "./backup-panel";
+import { BackupSchedule } from "./backup-schedule";
 import { SyncPanel } from "./sync-panel";
 import { About } from "./web-update";
 import "@/app/settings/settings.css";
@@ -178,6 +179,7 @@ export function CollectionPage({ view: initial }: { view: View }) {
   const { owner, shelf } = state.data;
   return (
     <CloudContext.Provider value={provider}>
+      <BackupSchedule />
       {collection && (
         <Activity mode={view === collection ? "visible" : "hidden"}>
           <Collection

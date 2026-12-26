@@ -559,6 +559,17 @@ svg {
   object-fit: cover;
   object-position: center 34%;
 }
+.poster-image {
+  opacity: 0;
+}
+.poster-image.ready {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="off"]) .poster-image {
+    transition: opacity 240ms ease-out;
+  }
+}
 .cover-fallback {
   display: grid;
   height: 100%;

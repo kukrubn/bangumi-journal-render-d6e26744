@@ -13,6 +13,7 @@ import type { Preferences } from "@/lib/domain/organizer";
 import { Library } from "./library";
 import { Dashboard } from "./dashboard";
 import { BackupPanel } from "./backup-panel";
+import { BackupSchedule } from "./backup-schedule";
 import { InstallApp } from "./pwa-install";
 import { ProfilePanel } from "./account-panel";
 import { About } from "./web-update";
@@ -32,7 +33,7 @@ export function GuestLaunchPreference() {
         .catch(() => {});
     }
   }, []);
-  return null;
+  return <BackupSchedule guest />;
 }
 
 type Shelf = { entries: Entry[]; index: JournalIndex } & Preferences;

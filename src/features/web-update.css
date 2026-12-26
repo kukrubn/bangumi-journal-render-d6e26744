@@ -21,6 +21,23 @@
   border: 1px solid currentColor;
   background: var(--surface);
 }
+.sync-failures {
+  flex: 1 1 25rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sync-failures select {
+  display: block;
+  margin: 0.4rem 0 0.55rem;
+  width: 100%;
+  max-width: 38rem;
+  text-overflow: ellipsis;
+  color: var(--ink);
+  background: var(--control);
+  border: 1px solid var(--line);
+  padding: 0.5rem;
+  border-radius: 0.55rem;
+}
 .sync-notice textarea {
   width: 100%;
   min-height: 6rem;

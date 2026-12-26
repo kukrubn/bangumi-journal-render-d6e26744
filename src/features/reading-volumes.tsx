@@ -1,181 +1,28 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { BookMarked, Check, ChevronRight, Plus, Star, Trash2 } from "lucide-react";
+import { LibraryBig, ChevronRight, Plus, Star, Trash2 } from "lucide-react";
 import { Modal } from "@/components/ui/dialog";
 import { operationId } from "@/lib/client";
 import { shanghaiDay } from "@/lib/domain/library";
 import {
   emptyExtra,
+  parseVolume,
   volumeKinds,
   volumeStates,
   type ReadingVolume,
 } from "@/lib/domain/reading-extra";
 import type { Book } from "@/lib/domain/reading";
 
-function ordinal(v: ReadingVolume) {
-  const match = v.label.match(/^(?:第\s*)?(\d+)(?:\s*卷)?$/);
-  return v.kind === "volume" && match && Number(match[1]) > 0 ? Number(match[1]) : null;
-}
-function blank(book: Book, n: number): ReadingVolume {
-  return {
-    id: "",
-    kind: "volume",
-    status: n <= book.volume ? "completed" : "planned",
-    owned: false,
-    label: "第 " + n + " 卷",
-    rating: null,
-    cover: null,
-    page: 0,
-    pages: null,
-    review: null,
-    date: null,
-  };
-}
-function slots(book: Book) {
-  const volumes = book.extra?.volumes ?? [];
-  const rows = new Map<number, ReadingVolume>();
-  const extras: ReadingVolume[] = [];
-  for (const v of volumes) {
-    const n = ordinal(v);
-    if (n && !rows.has(n)) rows.set(n, v);
-    else extras.push(v);
-  }
-  // Cap suggested empty slots without hiding any individually catalogued volumes.
-  const max = Math.min(80, Math.max(0, book.volume, book.totalVolumes ?? 0, ...rows.keys()));
-  for (let n = 1; n <= max; n++) if (!rows.has(n)) rows.set(n, blank(book, n));
-  if (!rows.size && !extras.length) rows.set(1, blank(book, 1));
-  return [
-    ...Array.from(rows.entries())
-      .sort(([a], [b]) => a - b)
-      .map(([, v]) => v),
-    ...extras,
-  ];
-}
-export type VolumePanel = { type: "volumes"; book: Book; edit?: ReadingVolume };
-type Open = (book: Book, edit?: ReadingVolume) => void;
-export function Bookcase({ books, open }: { books: Book[]; open: Open }) {
-  const [ownedOnly, setOwnedOnly] = useState(false);
-  const [count, setCount] = useState(12);
-  const eligible = ownedOnly ? books.filter((b) => b.extra?.volumes.some((v) => v.owned)) : books;
-  const owned = books.reduce(
-    (n, b) => n + (b.extra?.volumes.filter((v) => v.owned).length ?? 0),
-    0,
-  );
-  return (
-    <section className="spine-room">
-      <div className="spine-key">
-        <label className="reading-toggle">
-          <input
-            type="checkbox"
-            checked={ownedOnly}
-            onChange={(e) => setOwnedOnly(e.target.checked)}
-          />
-          仅看持有 · {owned} 册
-        </label>
-        <small>✓ 已读　● 在读　○ 未读　虚线缺藏</small>
-      </div>
-      <p className="hint">点书脊记录页码、评分与持有情况。空位最多预留前 80 卷。</p>
-      <div className="spine-wood">
-        {eligible.slice(0, count).map((book, i) => {
-          const list = slots(book).filter((v) => !ownedOnly || v.owned);
-          return (
-            <section key={book.id}>
-              <div className="spine-top">
-                <button onClick={() => open(book)}>
-                  {book.title}
-                  <ChevronRight size={16} />
-                </button>
-                <button
-                  aria-label={"新增分卷 " + book.title}
-                  onClick={() => open(book, { ...blank(book, 1), status: "planned", label: "" })}
-                >
-                  <Plus size={16} /> 新增分卷
-                </button>
-              </div>
-              <div className="spine-line" role="group" aria-label={book.title + " 实体书柜"}>
-                {list.map((v, j) => {
-                  const number = ordinal(v);
-                  const label =
-                    book.title +
-                    " " +
-                    v.label +
-                    " · " +
-                    volumeStates[v.status] +
-                    " · " +
-                    (v.owned ? "持有" : "缺藏");
-                  return (
-                    <button
-                      aria-label={label}
-                      key={v.id || "draft-" + j}
-                      title={label}
-                      className="spine-copy"
-                      data-held={v.owned}
-                      data-color={i % 5}
-                      data-state={v.status}
-                      onClick={() => open(book, v)}
-                    >
-                      <span aria-hidden="true">
-                        {v.status === "completed" ? (
-                          <Check size={15} />
-                        ) : v.status === "reading" ? (
-                          "●"
-                        ) : (
-                          "○"
-                        )}
-                      </span>
-                      <b>{number ? book.title : v.label}</b>
-                      <em>
-                        {number
-                          ? String(number).padStart(2, "0")
-                          : v.kind === "extra"
-                            ? "外"
-                            : v.kind === "special"
-                              ? "特"
-                              : "卷"}
-                      </em>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          );
-        })}
-        {!eligible.length && <p>尚未标记持有的卷册</p>}
-      </div>
-      {eligible.length > count && (
-        <button className="btn neutral" onClick={() => setCount((c) => c + 12)}>
-          再看一层
-        </button>
-      )}
-    </section>
-  );
-}
+export { Bookcase } from "./reading-bookcase";
+import { PlaceBook } from "./reading-bookcase";
+import { Jacket, SpineDesigner, TurnedBook } from "./reading-spines";
+import { blank, money, ordinal, priceInCents } from "@/lib/domain/reading-bookcase";
 
-function Jacket({ volume: v, book }: { volume: ReadingVolume; book: Book }) {
-  const [failed, setFailed] = useState<string | null>(null);
-  const url = v.cover || book.customCover || book.cover;
-  return (
-    <div className="spine-jacket" aria-hidden="true">
-      {url && url !== failed ? (
-        <img
-          alt=""
-          src={url}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setFailed(url)}
-        />
-      ) : (
-        <>
-          <BookMarked />
-          <strong>{book.title}</strong>
-        </>
-      )}
-    </div>
-  );
-}
+export type VolumePanel = { type: "volumes"; book: Book; edit?: ReadingVolume; organize?: boolean };
 export function VolumeEditor({
   panel,
+  books,
   busy,
   disabled,
   close,
@@ -183,6 +30,7 @@ export function VolumeEditor({
   commit,
 }: {
   panel: VolumePanel;
+  books: Book[];
   busy: boolean;
   disabled: boolean;
   close: () => void;
@@ -193,9 +41,11 @@ export function VolumeEditor({
   const e = book.extra ?? emptyExtra();
   const volumes = e.volumes;
   const [volume, select] = useState<ReadingVolume | undefined>(panel.edit);
+  const [organize, arrange] = useState(!!panel.organize);
+  const [processing, loading] = useState(false);
   const [removing, remove] = useState(false);
   const [warning, warn] = useState("");
-  const lock = busy || disabled;
+  const lock = busy || disabled || processing;
   function choose(v?: ReadingVolume) {
     select(v);
     remove(false);
@@ -210,20 +60,30 @@ export function VolumeEditor({
     const f = new FormData(event.currentTarget);
     const text = (key: string) => String(f.get(key) ?? "").trim() || null;
     const num = (key: string) => (text(key) ? Number(f.get(key)) : null);
-    const v: ReadingVolume = {
-      ...volume,
-      id: volume.id || operationId(),
-      label: text("label") ?? "",
-      status: f.get("status") as ReadingVolume["status"],
-      kind: f.get("kind") as ReadingVolume["kind"],
-      rating: num("rating"),
-      date: text("date"),
-      page: num("page") ?? 0,
-      pages: num("pages"),
-      review: text("review"),
-      owned: f.has("owned"),
-      cover: text("cover"),
-    };
+    let v: ReadingVolume;
+    try {
+      v = parseVolume({
+        ...volume,
+        id: volume.id || operationId(),
+        label: text("label") ?? "",
+        status: f.get("status") as ReadingVolume["status"],
+        kind: f.get("kind") as ReadingVolume["kind"],
+        rating: num("rating"),
+        date: text("date"),
+        page: num("page") ?? 0,
+        pages: num("pages"),
+        review: text("review"),
+        owned: f.has("owned"),
+        cover: text("cover"),
+        priceCents: priceInCents(text("price") ?? ""),
+        boughtOn: text("boughtOn"),
+        channel: text("channel"),
+        edition: text("edition"),
+      });
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "请检查分卷信息");
+      return;
+    }
     const n = ordinal(v);
     if (
       volumes.some(
@@ -254,17 +114,31 @@ export function VolumeEditor({
   const specials = volumes.filter((v) => v.kind !== "volume");
   return (
     <Modal
-      title={volume ? (volume.id ? "编辑分卷" : "新增分卷") : "分卷与番外"}
+      title={organize ? "整理书柜" : volume ? (volume.id ? "编辑分卷" : "新增分卷") : "分卷与番外"}
       description={book.title}
       busy={busy}
       onClose={close}
     >
-      {!volume ? (
+      {organize ? (
+        <PlaceBook
+          book={book}
+          books={books}
+          busy={busy}
+          locked={lock}
+          error={error}
+          back={() => arrange(false)}
+          commit={commit}
+        />
+      ) : !volume ? (
         <div className="modal-body fields">
           <div className="serial-quick">
             <p>
               共 {volumes.length} 册 · 已读 {totalDone} 册
             </p>
+            <button type="button" className="btn small neutral" onClick={() => arrange(true)}>
+              <LibraryBig size={15} />
+              整理书柜
+            </button>
             <button
               className="btn small primary"
               onClick={() => choose({ ...blank(book, 1), status: "planned", label: "" })}
@@ -292,6 +166,16 @@ export function VolumeEditor({
                       {v.page > 0 && " · 第 " + v.page + " 页"}
                     </small>
                     {v.date && <time>{v.date}</time>}
+                    <small>
+                      {[
+                        v.edition,
+                        v.priceCents != null ? money(v.priceCents) : null,
+                        v.boughtOn,
+                        v.channel,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </small>
                     {v.review && <small>{v.review}</small>}
                   </span>
                   {v.rating && (
@@ -310,7 +194,7 @@ export function VolumeEditor({
         <form onSubmit={submit} className="reading-form spine-editor">
           <div className="modal-body fields">
             <div className="spine-feature">
-              <Jacket book={book} volume={volume} />
+              <TurnedBook book={book} volume={volume} />
               <div>
                 <label>
                   卷名或编号
@@ -330,6 +214,69 @@ export function VolumeEditor({
                 </label>
               </div>
             </div>
+            <details className="extra-fields case-cost">
+              <summary>
+                购藏记录
+                {volume.priceCents != null
+                  ? " · " + money(volume.priceCents)
+                  : " · 价格、日期、渠道与版本"}
+              </summary>
+              <div className="form-pair">
+                <label>
+                  购入价（元）
+                  <input
+                    type="number"
+                    name="price"
+                    min="0"
+                    max="999999.99"
+                    step="0.01"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    defaultValue={
+                      volume.priceCents != null ? (volume.priceCents / 100).toFixed(2) : ""
+                    }
+                  />
+                </label>
+                <label>
+                  购买日期
+                  <input
+                    type="date"
+                    name="boughtOn"
+                    min="0001-01-01"
+                    max={shanghaiDay()}
+                    defaultValue={volume.boughtOn ?? ""}
+                  />
+                </label>
+                <label>
+                  购买渠道
+                  <input
+                    type="text"
+                    name="channel"
+                    maxLength={80}
+                    placeholder="如 独立书店"
+                    defaultValue={volume.channel ?? ""}
+                  />
+                </label>
+                <label>
+                  版本
+                  <input
+                    type="text"
+                    name="edition"
+                    maxLength={60}
+                    placeholder="如 初版限定"
+                    defaultValue={volume.edition ?? ""}
+                  />
+                </label>
+              </div>
+              <p className="hint">可单独记录购入价，0 元计作赠书。持有状态与阅读进度独立。</p>
+            </details>
+            <SpineDesigner
+              book={book}
+              volume={volume}
+              change={(patch) => select((prev) => (prev ? { ...prev, ...patch } : prev))}
+              busy={lock}
+              loading={loading}
+            />
             <div className="form-pair">
               <label>
                 类型
@@ -425,7 +372,8 @@ export function VolumeEditor({
               <input
                 name="cover"
                 type="url"
-                defaultValue={volume.cover ?? ""}
+                value={volume.cover ?? ""}
+                onChange={(e) => select({ ...volume, cover: e.target.value })}
                 placeholder="留空沿用作品封面"
                 maxLength={2048}
               />
@@ -482,13 +430,13 @@ export function VolumeEditor({
                 <button
                   className="btn small neutral ml-auto"
                   type="button"
-                  disabled={busy}
+                  disabled={busy || processing}
                   onClick={() => choose()}
                 >
                   返回列表
                 </button>
                 <button className="btn small primary" disabled={lock}>
-                  保存分卷
+                  {processing ? "正在处理…" : "保存分卷"}
                 </button>
               </>
             )}

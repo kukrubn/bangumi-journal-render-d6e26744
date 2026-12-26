@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, useState, useSyncExternalStore, type MouseEvent } from "react";
 import type { ShelfEngine } from "@/lib/offline/engine";
-import { actionGroup } from "@/lib/domain/shelf-sync";
+import { actionGroup, type Action, type Pending } from "@/lib/domain/shelf-sync";
 import { message } from "@/lib/client";
 import { title } from "@/lib/domain/library";
 
@@ -39,22 +39,53 @@ export function useNav() {
   };
 }
 
+function kindLabel(a: Action) {
+  if (a.kind === "reading")
+    return a.noteChange ? "阅读笔记" : !a.expected ? "书目导入" : a.book ? "阅读记录" : "移除作品";
+  return {
+    progress: "追番进度",
+    history: "观看历史",
+    undo: "撤销进度",
+    complete: "完结评分",
+    note: "番剧笔记",
+  }[a.kind];
+}
+
 export function SyncNotice() {
   const cloud = useCloud();
   const state = useCloudState();
   const [error, setError] = useState("");
   const [retrying, setRetrying] = useState(false);
+  const [selected, select] = useState("");
   if (!cloud || !state?.data) return null;
-  const failed = state.pending.find((p) => p.failure);
+  const failures = new Map<string, Pending[]>();
+  for (const item of state.pending) {
+    if (!item.failure) continue;
+    const key = actionGroup(item.action);
+    const items = failures.get(key);
+    if (items) items.push(item);
+    else failures.set(key, [item]);
+  }
+  const group = failures.get(selected) ?? failures.values().next().value;
+  const failed = group?.[0];
   const count = state.pending.length;
-  if (failed) {
+  if (failed && group) {
+    const shelf = state.data.shelf;
+    const label = (item: Action) => {
+      if (item.kind === "reading")
+        return (
+          item.book?.title ??
+          shelf.organizer?.books?.find((b) => b.id === item.entryId)?.title ??
+          "已移除的书籍"
+        );
+      const anime = shelf.entries.find((e) => e.id === item.entryId);
+      return anime ? title(anime) : "已移除的番剧";
+    };
+    const waiting = state.pending.filter((item) => !item.failure).length;
     const { action: a } = failed;
     const entry = state.data.shelf.entries.find((e) => e.id === a.entryId);
     const reading = a.kind === "reading";
     const notes = a.kind === "note";
-    const group = state.pending.filter(
-      (p) => p.failure && actionGroup(p.action) === actionGroup(a),
-    );
     const last = group[group.length - 1].action;
     const recover =
       reading && a.expected === null && !!a.book && failed.failure?.includes("数据库约束");
@@ -62,7 +93,7 @@ export function SyncNotice() {
       setError("");
       setRetrying(true);
       try {
-        await cloud.engine.retryImport(a.id);
+        await cloud.engine.retryFailed(a.id);
       } catch (e) {
         setError(message(e));
       } finally {
@@ -70,7 +101,16 @@ export function SyncNotice() {
       }
     };
     const dismiss = async () => {
-      if (!confirm("将放弃这 " + group.length + " 项本机修改，保留云端记录。确定继续吗？")) return;
+      if (
+        !confirm(
+          "将放弃《" +
+            label(a) +
+            "》的 " +
+            group.length +
+            " 项本机修改，保留云端记录。确定继续吗？",
+        )
+      )
+        return;
       try {
         setError("");
         await cloud.engine.discard(a);
@@ -80,16 +120,31 @@ export function SyncNotice() {
     };
     return (
       <section className="sync-notice conflict" role="alert">
-        <div>
+        <div className="sync-failures">
+          <label>
+            同步管理 · {failures.size} 组待处理{waiting ? " · 另有 " + waiting + " 项等待上传" : ""}
+            <select
+              aria-label="未同步记录"
+              value={actionGroup(a)}
+              disabled={retrying}
+              onChange={(event) => {
+                select(event.target.value);
+                setError("");
+              }}
+            >
+              {Array.from(failures, ([key, items]) => {
+                const item = items[0].action;
+                return (
+                  <option key={key} value={key}>
+                    {kindLabel(item)} · {label(item)} · {items.length} 项 ·{" "}
+                    {new Date(item.at).toLocaleString("zh-CN")}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
           <strong>
-            {reading
-              ? a.book
-                ? "《" + a.book.title + "》"
-                : "书架"
-              : entry
-                ? "《" + title(entry) + "》"
-                : "这部番剧"}
-            有 {group.length} 项修改未同步
+            《{label(a)}》有 {group.length} 项修改未同步
           </strong>
           <p>
             {recover ? "上次导入未成功。联网后可以用本机保存的书目重新提交" : failed.failure}。
@@ -100,40 +155,64 @@ export function SyncNotice() {
                 : ""}
             本机修改已暂停，未覆盖云端。
           </p>
-          {last.kind === "reading" && last.book && (
-            <details>
-              <summary>查看本机阅读记录，放弃前可复制</summary>
-              <textarea
-                aria-label="本机阅读记录"
-                readOnly
-                value={JSON.stringify(last.book, null, 2)}
-                onFocus={(e) => e.target.select()}
-              />
-            </details>
+          {state.offline ? (
+            <p>当前离线，联网后可逐组重试。</p>
+          ) : (
+            state.error && <p>{state.error}</p>
           )}
-          {last.kind === "note" && last.body && (
-            <details>
-              <summary>查看本机笔记，放弃前可复制</summary>
-              <textarea
-                aria-label="未同步的笔记"
-                readOnly
-                value={last.body}
-                onFocus={(e) => e.target.select()}
-              />
-            </details>
-          )}
+          <div key={a.id}>
+            {last.kind === "reading" && last.book && !last.noteChange && (
+              <details>
+                <summary>查看本机阅读记录，放弃前可复制</summary>
+                <textarea
+                  aria-label="本机阅读记录"
+                  readOnly
+                  value={JSON.stringify(last.book, null, 2)}
+                  onFocus={(e) => e.target.select()}
+                />
+              </details>
+            )}
+            {last.kind === "note" && last.body && (
+              <details>
+                <summary>查看本机笔记，放弃前可复制</summary>
+                <textarea
+                  aria-label="未同步的笔记"
+                  readOnly
+                  value={last.body}
+                  onFocus={(e) => e.target.select()}
+                />
+              </details>
+            )}
+            {(last.kind === "reading"
+              ? last.noteChange || !last.book
+              : last.kind !== "note" || !last.body) && (
+              <details>
+                <summary>查看本机修改，放弃前可复制</summary>
+                <textarea
+                  aria-label="未同步的修改"
+                  readOnly
+                  value={JSON.stringify(
+                    group.map(({ action }) =>
+                      action.kind === "reading" && action.noteChange ? action.noteChange : action,
+                    ),
+                    null,
+                    2,
+                  )}
+                  onFocus={(e) => e.target.select()}
+                />
+              </details>
+            )}
+          </div>
           {error && <p>{error}</p>}
         </div>
-        {recover && (
-          <button
-            type="button"
-            className="btn primary"
-            disabled={state.busy || state.offline || retrying}
-            onClick={retry}
-          >
-            {retrying ? "正在核对书架" : "重试导入"}
-          </button>
-        )}
+        <button
+          type="button"
+          className="btn primary"
+          disabled={state.busy || state.offline || retrying}
+          onClick={retry}
+        >
+          {retrying ? "核对中…" : recover ? "重试导入" : "重试此组"}
+        </button>
         <button
           type="button"
           className="btn neutral"

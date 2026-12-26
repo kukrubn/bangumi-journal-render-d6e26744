@@ -1,9 +1,9 @@
 // Only public shells, build assets, named illustrations and approved covers
 // may use Cache Storage. Private data lives in IndexedDB.
 const prefix = "bangumi-journal-shell-";
-const version = "1.5.2";
+const version = "1.6.0";
 const cacheName = prefix + version;
-const covers = "bangumi-journal-covers-v1";
+const covers = "bangumi-journal-covers-v2";
 const fallback = "/offline.html";
 const artwork = "/art/login-station.webp";
 const banners = new Set([
@@ -87,6 +87,8 @@ self.addEventListener("activate", (event) => {
       await Promise.all(
         keys.filter((k) => k.startsWith(prefix) && k !== cacheName).map((k) => caches.delete(k)),
       );
+      if (keys.includes("bangumi-journal-covers-v1"))
+        await caches.delete("bangumi-journal-covers-v1").catch(() => {});
       await self.clients.claim();
     })(),
   );
@@ -105,6 +107,14 @@ self.addEventListener("message", (event) => {
     return;
   }
   if (!pages.has(source.pathname)) return;
+  // Only the image element can detect an opaque 404 or a decoding failure.
+  if (event.data?.type === "broken-cover" && typeof event.data.url === "string") {
+    let url;
+    try { url = new URL(event.data.url); } catch { return; }
+    if (isCover(url))
+      event.waitUntil(caches.open(covers).then((cache) => cache.delete(url.href)).catch(() => {}));
+    return;
+  }
   if (event.data?.type === "refresh-shell") {
     event.waitUntil(warmBanners());
     event.waitUntil(
@@ -178,12 +188,25 @@ async function publicAsset(path, req) {
   if (response.ok) await cache.put(path, response.clone()).catch(() => {});
   return response;
 }
+function isCover(url) {
+  return (
+    !url.username && !url.password &&
+    ["https://lain.bgm.tv", "https://bgm.tv"].includes(url.origin) &&
+    /^\/(?:r\/\d{1,4}\/)?pic\/cover\/[a-z]\/[\w/.-]+\.(jpg|jpeg|png|webp)$/i.test(url.pathname) &&
+    (!url.search || /^\?v=\d+$/.test(url.search))
+  );
+}
 async function cover(url) {
-  const cache = await caches.open(covers);
-  const hit = await cache.match(url);
-  if (hit) return hit;
-  const response = await fetch(url, { ...anonymous, mode: "no-cors" });
-  if (response.ok || response.type === "opaque") {
+  let cache;
+  try {
+    cache = await caches.open(covers);
+    const hit = await cache.match(url);
+    if (hit) return hit;
+  } catch { /* Cache Storage can be disabled or full. Still load the image. */ }
+  // Cross-origin no-cors requests require redirect:follow even without a redirect.
+  // Retain the URL allowlist, worker CSP, anonymous credentials and no referrer.
+  const response = await fetch(url, { ...anonymous, mode: "no-cors", redirect: "follow" });
+  if (cache && (response.ok || response.type === "opaque")) {
     try {
       await cache.put(url, response.clone());
       // Opaque cross-origin responses have a high browser quota cost.
@@ -199,11 +222,7 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (
-    req.destination === "image" &&
-    req.mode === "no-cors" &&
-    ["https://lain.bgm.tv", "https://bgm.tv"].includes(url.origin) &&
-    /^\/(?:r\/\d{1,4}\/)?pic\/cover\/[a-z]\/[\w/.-]+\.(jpg|jpeg|png|webp)$/i.test(url.pathname) &&
-    (!url.search || /^\?v=\d+$/.test(url.search))
+    req.destination === "image" && req.mode === "no-cors" && isCover(url)
   ) {
     event.respondWith(cover(url.href));
     return;

@@ -7,9 +7,13 @@ type Range = { start: number; end: number; top: number; bottom: number };
 // Overscan a few rows on both sides, leaving the native page scrollbar intact.
 export function WindowedGrid({
   count,
+  className = "card-grid",
+  singleColumn = false,
   children,
 }: {
   count: number;
+  className?: string;
+  singleColumn?: boolean;
   children: (i: number) => ReactNode;
 }) {
   const grid = useRef<HTMLDivElement>(null);
@@ -24,10 +28,25 @@ export function WindowedGrid({
   useLayoutEffect(() => {
     const el = grid.current;
     if (!large || !el) return;
+    // Exhibition mode scrolls inside the cabinet, independently of the page.
+    function viewport(element: HTMLElement) {
+      if (singleColumn) {
+        for (let p = element.parentElement; p && p !== document.body; p = p.parentElement) {
+          if (/^(auto|scroll)$/.test(getComputedStyle(p).overflowY)) {
+            const top = p.getBoundingClientRect().top + p.clientTop;
+            return {
+              top: Math.max(top, 0),
+              bottom: Math.min(top + p.clientHeight, window.innerHeight),
+            };
+          }
+        }
+      }
+      return { top: 0, bottom: window.innerHeight };
+    }
     function measure() {
       if (!el || !el.clientWidth) return;
       const css = getComputedStyle(el);
-      const columns = Math.max(1, css.gridTemplateColumns.split(" ").length);
+      const columns = singleColumn ? 1 : Math.max(1, css.gridTemplateColumns.split(" ").length);
       const gap = parseFloat(css.rowGap) || 0;
       const key = columns + "/" + el.clientWidth;
       if (key !== shape.current) {
@@ -42,7 +61,9 @@ export function WindowedGrid({
         }
       }
       const estimate = sizes.get(0) ?? sizes.values().next().value ?? 350;
-      const y = -el.getBoundingClientRect().top;
+      const { top, bottom } = viewport(el);
+      const y = top - el.getBoundingClientRect().top;
+      const overscan = singleColumn ? 650 : 1000;
       let from = 0,
         to = 0,
         before = 0,
@@ -51,11 +72,11 @@ export function WindowedGrid({
       const rows = Math.ceil(count / columns);
       for (let r = 0; r < rows; r++) {
         const h = (sizes.get(r) ?? estimate) + gap;
-        if (height + h < y - 1000 && r < rows - 1) {
+        if (height + h < y - overscan && r < rows - 1) {
           from = r + 1;
           before = height + h;
         }
-        if (height < y + window.innerHeight + 1000 || r < from + 1) {
+        if (height < y + bottom - top + overscan || r < from + 1) {
           to = r + 1;
           after = height + h;
         }
@@ -68,15 +89,20 @@ export function WindowedGrid({
         bottom: Math.max(0, height - after),
       };
       // Keep keyboard focus in the DOM while traversing adjacent rows.
-      if (el.contains(document.activeElement) && document.activeElement?.matches(":focus-visible")) {
-        const card = document.activeElement.closest(".entry-card");
+      if (
+        el.contains(document.activeElement) &&
+        document.activeElement?.matches(":focus-visible")
+      ) {
+        const card = Array.from(el.children).find((child) =>
+          child.contains(document.activeElement),
+        );
         if (card) {
           const focused = start + Array.prototype.indexOf.call(el.children, card);
           const rect = card.getBoundingClientRect();
           if (
             (focused < next.start || focused >= next.end) &&
-            rect.bottom > 0 &&
-            rect.top < window.innerHeight
+            rect.bottom > top &&
+            rect.top < bottom
           )
             return;
         }
@@ -97,16 +123,19 @@ export function WindowedGrid({
     const observer = new ResizeObserver(schedule);
     observer.observe(el);
     for (const element of el.children) observer.observe(element);
-    window.addEventListener("scroll", schedule, { passive: true });
+    if (singleColumn && el.parentElement) observer.observe(el.parentElement);
+    window.addEventListener("scroll", schedule, { passive: true, capture: singleColumn });
+    document.addEventListener("fullscreenchange", schedule);
     window.addEventListener("resize", schedule);
     measure();
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame.current);
-      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("scroll", schedule, singleColumn);
+      document.removeEventListener("fullscreenchange", schedule);
       window.removeEventListener("resize", schedule);
     };
-  }, [large, count, start, end]);
+  }, [large, count, start, end, singleColumn]);
   return (
     <>
       {large && (
@@ -116,7 +145,7 @@ export function WindowedGrid({
       )}
       <div
         ref={grid}
-        className="card-grid"
+        className={className}
         style={large ? { paddingTop: range.top, paddingBottom: range.bottom } : undefined}
       >
         {Array.from({ length: Math.max(0, end - start) }, (_, i) => children(start + i))}

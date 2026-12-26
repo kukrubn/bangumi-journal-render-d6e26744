@@ -1,0 +1,92 @@
+.snapshot-panel {
+  display: grid;
+  min-width: 0;
+  gap: 0.65rem;
+  border-block: 1px solid var(--line);
+  padding: 1rem 0;
+}
+.snapshot-panel h3,
+.snapshot-actions,
+.snapshot-buttons,
+.snapshot-panel li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.snapshot-panel h3 {
+  font-size: 1.04rem;
+  font-weight: 680;
+  color: var(--brand);
+}
+.snapshot-panel p,
+.snapshot-buttons {
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.snapshot-panel .hint,
+.snapshot-status,
+.snapshot-panel small {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.snapshot-actions {
+  gap: 0.85rem;
+  align-items: flex-end;
+}
+.snapshot-actions label {
+  min-width: 8.2rem;
+  flex: 1;
+  max-width: 18rem;
+}
+.snapshot-actions select {
+  min-height: 2.75rem;
+}
+.snapshot-panel ol {
+  display: grid;
+  max-height: 22rem;
+  overflow: auto;
+  gap: 0.55rem;
+  padding: 0.25rem;
+}
+.snapshot-panel li {
+  background: var(--control);
+  border-radius: 0.75rem;
+  padding: 0.72rem;
+  justify-content: space-between;
+}
+.snapshot-panel strong {
+  font-size: 0.92rem;
+  font-weight: 650;
+}
+.snapshot-panel small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.snapshot-buttons {
+  gap: 0.32rem;
+}
+.snapshot-buttons .btn.small {
+  font-size: 0.82rem;
+  min-height: 2.75rem;
+  gap: 0.25rem;
+  padding-inline: 0.62rem;
+}
+@media (max-width: 480px) {
+  .snapshot-panel li {
+    padding: 0.55rem;
+  }
+  .snapshot-buttons .btn.small {
+    padding-inline: 0.48rem;
+    font-size: 0.79rem;
+  }
+  .snapshot-buttons {
+    gap: 0.15rem;
+  }
+  .snapshot-actions {
+    gap: 0.5rem;
+  }
+  .snapshot-actions label {
+    min-width: 6.2rem;
+  }
+}

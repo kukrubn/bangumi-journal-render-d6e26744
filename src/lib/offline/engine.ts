@@ -1,3 +1,4 @@
+import { clearAccountBackups } from "./backup-history";
 import { updateReading } from "@/lib/domain/organizer";
 import type { BookAction } from "@/lib/domain/reading";
 import { message, request } from "@/lib/client";
@@ -115,14 +116,25 @@ export class ShelfEngine {
     this.controller?.abort();
     if (status !== 412 && scope === marker())
       document.cookie = scopeCookie + "=; Path=/; Max-Age=0; SameSite=Lax";
-    if (this.db && scope) void clearSnapshot(this.db, scope).catch(() => {});
     bindSession();
-    if (status === 412) location.reload();
-    else
-      location.replace(status === 403 ? "/login?denied=1" : "/login" + (scope ? "?expired=1" : ""));
+    // Navigating immediately can cancel the IndexedDB transaction opening in
+    // clearAccountBackups. The private view is already unmounted at this point.
+    const cleanup = Promise.allSettled([
+      this.db && scope ? clearSnapshot(this.db, scope) : undefined,
+      this.base ? clearAccountBackups(this.base.owner.uid, this.base.scope) : undefined,
+    ]);
+    void Promise.race([cleanup, new Promise<void>((done) => setTimeout(done, 2000))]).then(() => {
+      if (status === 412) location.reload();
+      else
+        location.replace(
+          status === 403 ? "/login?denied=1" : "/login" + (scope ? "?expired=1" : ""),
+        );
+    });
   };
   rotated() {
     if (!this.base || !marker()) return;
+    if (this.base.scope !== marker())
+      void clearAccountBackups(this.base.owner.uid, this.base.scope).catch(() => {});
     this.show({ ...this.base, scope: marker() }, this.state.pending);
     announceSession();
     void this.refresh(true);
@@ -144,6 +156,7 @@ export class ShelfEngine {
     bindSession();
     announceSession();
     if (this.db) await clearSnapshot(this.db, current.scope, current.owner.uid).catch(() => {});
+    await clearAccountBackups(current.owner.uid, current.scope).catch(() => {});
     location.replace("/login");
   };
 
@@ -330,9 +343,9 @@ export class ShelfEngine {
       void this.sync();
       return result;
     });
-  retryImport = async (id: string) => {
-    // The previous deployment could reject a new book while the tables were being split.
-    // Pull first so a manual re-import on another device does not create a second copy.
+  retryFailed = async (id: string) => {
+    // Pull before resending. Never rebase the expected version or mint a new ID:
+    // stale progress must remain a conflict even after an explicit retry.
     if (!navigator.onLine) throw new AppError(503, "请联网后再重试");
     await this.refresh(true);
     await this.atomic(async () => {
@@ -343,22 +356,26 @@ export class ShelfEngine {
       const pending = await pendingFor(this.db, base.owner.uid);
       const failed = pending.find((p) => p.action.id === id);
       const a = failed?.action;
-      if (!failed?.failure || a?.kind !== "reading" || a.expected !== null || !a.book) return;
-      const draft = a.book;
-      const books = base.shelf.organizer?.books ?? [];
-      if (
-        books.some(
-          (b) =>
-            b.id === a.entryId ||
-            (draft.bangumiId && b.bangumiId === draft.bangumiId) ||
-            (draft.url && draft.url === b.url && b.kind === draft.kind),
+      if (!a || !failed?.failure || !this.valid()) return;
+      if (a.kind === "reading" && !a.expected && a.book) {
+        const draft = a.book;
+        if (
+          base.shelf.organizer?.books?.some(
+            (b) =>
+              b.id === a.entryId ||
+              (draft.bangumiId && b.bangumiId === draft.bangumiId) ||
+              (draft.neodbId && b.neodbId === draft.neodbId) ||
+              (draft.url && draft.url === b.url && b.kind === draft.kind),
+          )
         )
-      )
-        throw new AppError(409, "云端已有这部作品。请核对本机记录，避免重复导入。");
-      cleanAction(a);
-      const ids = new Set(
-        pending.filter((p) => p.failure && group(p.action) === group(a)).map((p) => p.action.id),
-      );
+          throw new AppError(409, "云端已有这部作品。请核对本机记录，避免重复导入。");
+      }
+      const ids = new Set<string>();
+      for (const item of pending) {
+        if (!item.failure || group(item.action) !== group(a)) continue;
+        cleanAction(item.action);
+        ids.add(item.action.id);
+      }
       await resumePending(this.db, base.owner.uid, ids);
       const fresh = await pendingFor(this.db, base.owner.uid);
       if (!this.valid()) return;
