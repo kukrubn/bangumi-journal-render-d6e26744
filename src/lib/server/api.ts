@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { AppError, record } from "@/lib/domain/library";
+import { ownerHeader } from "@/lib/domain/shelf-sync";
 import { requireOwner, serverDb, type Db, type Owner } from "@/lib/supabase/server";
 
 export async function body(req: Request) {
@@ -40,6 +41,15 @@ export async function jsonApi(req: Request, fn: (headers: Headers) => Promise<un
   }
 }
 export function ownerApi(req: Request, fn: (actor: Owner) => Promise<unknown>) {
-  return api(req, async (db) => fn(await requireOwner(db)));
+  return api(req, async (db) => {
+    const actor = await requireOwner(db);
+    checkOwnerHeader(req, actor.uid);
+    return fn(actor);
+  });
+}
+export function checkOwnerHeader(req: Request, uid: string, required = false) {
+  const expected = req.headers.get(ownerHeader);
+  if ((required || expected !== null) && expected !== uid)
+    throw new AppError(412, "登录账号发生变化，请重新打开片单");
 }
 export type EntryRoute = { params: Promise<{ id: string }> };

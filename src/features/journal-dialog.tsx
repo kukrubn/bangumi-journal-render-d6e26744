@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Modal } from "@/components/ui/dialog";
 import { message, operationId, request } from "@/lib/client";
+import { useCloud } from "./cloud";
 import { AppError, title, type Entry } from "@/lib/domain/library";
 import {
   cleanLink,
@@ -63,6 +64,7 @@ export function JournalDialog({
     [feedback, setFeedback] = useState("");
   const operation = useRef<string | null>(null),
     saving = useRef(false);
+  const cloud = useCloud();
   const notes = index.notes[entry.id] ?? [],
     links = index.links[entry.id] ?? [];
   const tagged = index.assignments[entry.id] ?? [];
@@ -84,8 +86,25 @@ export function JournalDialog({
     setError("");
     setFeedback("");
     try {
-      await request("/api/library/" + entry.id + "/journal", method, { kind: tab, ...data });
-      await onChange();
+      if (cloud && tab === "note" && (method === "POST" || method === "PATCH" || method === "DELETE")) {
+        const values =
+          method === "DELETE"
+            ? { body: null, episode_number: null, position_seconds: null }
+            : cleanNote(data);
+        await cloud.engine.enqueue({
+          kind: "note",
+          id: operationId(),
+          entryId: entry.id,
+          at: new Date().toISOString(),
+          method,
+          noteId: String(data.id),
+          version: method === "POST" ? null : Number(data.version),
+          ...values,
+        });
+      } else {
+        await request("/api/library/" + entry.id + "/journal", method, { kind: tab, ...data });
+        await onChange();
+      }
       reset();
       setFeedback(method === "DELETE" ? (tab === "tag" ? "已移出本番" : "记录已删除") : "已保存");
     } catch (e) {
@@ -147,8 +166,16 @@ export function JournalDialog({
     );
   }
   return (
-    <Modal title={title(entry)} description="追番手记" wide busy={busy} onClose={onClose}
-      initialFocusId={initialNoteId ? "journal-note-" + initialNoteId : initialEpisode ? "episode-review" : undefined}>
+    <Modal
+      title={title(entry)}
+      description="追番手记"
+      wide
+      busy={busy}
+      onClose={onClose}
+      initialFocusId={
+        initialNoteId ? "journal-note-" + initialNoteId : initialEpisode ? "episode-review" : undefined
+      }
+    >
       <div className="modal-body journal-body">
         <div className="schedule-summary">
           <div>
@@ -256,7 +283,9 @@ export function JournalDialog({
                       step="1"
                       name="episode"
                       placeholder="如 6"
-                      defaultValue={note?.episode_number ?? (formKey === 0 ? initialEpisode : undefined) ?? ""}
+                      defaultValue={
+                        note?.episode_number ?? (formKey === 0 ? initialEpisode : undefined) ?? ""
+                      }
                     />
                   </label>
                   <label>
@@ -298,13 +327,7 @@ export function JournalDialog({
             {tab === "tag" && (
               <label>
                 标签名称
-                <input
-                  name="name"
-                  required
-                  list="known-tags"
-                  autoComplete="off"
-                  placeholder="如 下饭"
-                />
+                <input name="name" required list="known-tags" autoComplete="off" placeholder="如 下饭" />
                 <datalist id="known-tags">
                   {index.tags
                     .filter((t) => !tagged.includes(t.id))
@@ -373,12 +396,7 @@ export function JournalDialog({
                   <article key={l.id} className="journal-record">
                     <div>
                       {url ? (
-                        <a
-                          className="watch-anchor"
-                          href={url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
+                        <a className="watch-anchor" href={url} target="_blank" rel="noopener noreferrer">
                           {l.label}
                           <ExternalLink size={15} />
                         </a>

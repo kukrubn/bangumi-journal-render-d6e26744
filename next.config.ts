@@ -7,8 +7,20 @@ const config: NextConfig = {
   async headers() {
     return [
       {
-        source: "/:path((?:api|calendar|library|login|join|reset|dashboard|settings)(?:/.*)?)",
+        source: "/:path((?:api|login|join|reset)(?:/.*)?)",
         headers: [{ key: "Cache-Control", value: "private, no-store" }],
+      },
+      {
+        source: "/:page(library|calendar|dashboard|settings|guest)",
+        headers: [{ key: "X-Journal-Shell", value: "public-v1" }],
+      },
+      {
+        source: "/guest/:page(calendar|dashboard|settings)",
+        headers: [{ key: "X-Journal-Shell", value: "public-v1" }],
+      },
+      {
+        source: "/version.json",
+        headers: [{ key: "Cache-Control", value: "no-store, must-revalidate" }],
       },
       {
         source: "/downloads/bangumi-journal-android.apk",
@@ -25,7 +37,8 @@ const config: NextConfig = {
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },
           {
             key: "Content-Security-Policy",
-            value: "default-src 'self'; script-src 'self'; connect-src 'self'",
+            value:
+              "default-src 'self'; script-src 'self'; connect-src 'self' https://lain.bgm.tv https://bgm.tv",
           },
           { key: "Service-Worker-Allowed", value: "/" },
         ],

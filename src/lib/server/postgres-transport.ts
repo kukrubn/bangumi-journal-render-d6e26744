@@ -42,6 +42,8 @@ const tables: Record<string, TableSpec> = {
 
 // Types and argument names copied from the deployed function signatures. Named notation preserves SQL defaults.
 const functions: Record<string, { args: Record<string, string>; rows?: true }> = {
+  read_shelf_changes: { args: { p_since: "bigint" } },
+  apply_shelf_action: { args: { p_action: "jsonb", p_since: "bigint" } },
   is_app_owner: { args: {} },
   library_episode_index: { args: {} },
   library_journal_index: { args: {} },

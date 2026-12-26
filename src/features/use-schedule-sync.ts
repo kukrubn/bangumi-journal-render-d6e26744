@@ -72,6 +72,7 @@ export function useScheduleSync(entries: Entry[], paused: boolean, refresh: () =
     const next = candidates.sort((a, b) => priority(a) - priority(b))[0];
     if (!next) return;
     const timer = setTimeout(() => {
+      if(document.hidden||!navigator.onLine)return;
       void sync(next, false).catch(() => {});
     }, 500);
     return () => clearTimeout(timer);

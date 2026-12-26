@@ -7,6 +7,7 @@ import { PasswordField } from "@/components/password-field";
 import { message, request } from "@/lib/client";
 import { generatedLoginName } from "@/lib/domain/member-login";
 import { preferGuest } from "@/lib/guest-mode";
+import { announceSession } from "@/lib/offline/session";
 
 export function JoinForm() {
   const [token, setToken] = useState<string | null>(null);
@@ -59,6 +60,7 @@ export function JoinForm() {
         email: String(fields.get("email") || "").trim() || undefined,
       });
       preferGuest(false);
+      announceSession();
       setLoginName(result.loginName);
       history.replaceState(history.state, "", location.pathname);
       setToken(null);

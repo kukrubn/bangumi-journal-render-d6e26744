@@ -1,5 +1,6 @@
 import { AppError, type Entry } from "@/lib/domain/library";
 import { beginSync } from "./sync-status";
+import { checkSession, ownerHeaders } from "./offline/session";
 export type Saved = {
   entry: Entry;
   suggestCompletion?: boolean;
@@ -37,14 +38,20 @@ export async function request<T>(
 async function send<T>(path: string, method: string, data?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: data === undefined ? undefined : { "Content-Type": "application/json" },
+    headers: {
+      ...ownerHeaders(),
+      ...(data === undefined ? {} : { "Content-Type": "application/json" }),
+    },
     body: data === undefined ? undefined : JSON.stringify(data),
     cache: "no-store",
     signal,
   });
   const result = await res.json().catch(() => null);
+  if (!path.startsWith("/api/auth/") && !(path === "/api/account" && method === "POST" && res.ok))
+    checkSession(res.status);
   if (!res.ok || !result) {
-    if (res.status === 401 && !path.startsWith("/api/auth/")) window.location.assign("/login?expired=1");
+    if (res.status === 401 && !path.startsWith("/api/auth/") && !path.startsWith("/api/library/sync"))
+      window.location.replace("/login?expired=1");
     throw new AppError(
       res.status,
       result?.error || "网络请求未完成，请重试",

@@ -6,6 +6,7 @@ import { AccountLayout } from "@/components/account-layout";
 import { PasswordField } from "@/components/password-field";
 import { message, request } from "@/lib/client";
 import { preferGuest } from "@/lib/guest-mode";
+import { announceSession } from "@/lib/offline/session";
 export function Login({
   configured,
   notice,
@@ -30,6 +31,7 @@ export function Login({
         mode: fd.get("mode"),
       });
       preferGuest(false);
+      announceSession();
       window.location.replace("/library");
     } catch (err) {
       setError(message(err));

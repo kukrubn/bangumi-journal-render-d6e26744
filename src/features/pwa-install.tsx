@@ -2,6 +2,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
 import { AndroidUpdates, AndroidVersion } from "./android-update";
+import {WebUpdates} from "./web-update";
 
 interface InstallPrompt extends Event {
   prompt(): Promise<void>;
@@ -58,7 +59,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
       else if (/Macintosh.*Safari/i.test(ua) && !/Chrom(e|ium)|Edg/i.test(ua))
         setHint("在 Safari 的“文件”或分享菜单中选“添加到程序坞”。");
       else setHint("在浏览器地址栏或菜单中选择“安装应用”或“添加到主屏幕”。");
-      navigator.serviceWorker
+      if(process.env.NODE_ENV==="production")navigator.serviceWorker
         .register("/sw.js", { scope: "/", updateViaCache: "none" })
         .catch(() => {
           if (active) setHint("离线页面注册失败，请连接网络后刷新。");
@@ -86,7 +87,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     <InstallContext.Provider
       value={{ installed, androidBrowser, hint, start: prompt ? start : undefined }}
     >
-      <AndroidUpdates>{children}</AndroidUpdates>
+      <WebUpdates><AndroidUpdates>{children}</AndroidUpdates></WebUpdates>
     </InstallContext.Provider>
   );
 }

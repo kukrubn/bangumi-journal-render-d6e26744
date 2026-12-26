@@ -8,6 +8,7 @@ import { connectionOptions, developerPostgres } from "./postgres";
 import { accountByEmail, accountByUid, ownerOverride } from "./member-store";
 import { issueSession, readSession, sessionLifetime, verifyAccountPassword, type LoginAccount } from "./account-credentials.ts";
 import { isProjectAuthCookie, projectConfig } from "../supabase/config";
+import { markSession } from "./shelf-session";
 
 export const devCookie = "journal_developer";
 export function developerConfig() {
@@ -75,7 +76,9 @@ export async function setDeveloperSession(req: Request, c: Config, account: Logi
   if (cloud) {
     for (const cookie of jar.getAll()) if (isProjectAuthCookie(cloud.url, cookie.name)) jar.delete(cookie.name);
   }
-  jar.set(devCookie, issueSession(c.secret, c.uid, account), {
+  const token=issueSession(c.secret, c.uid, account);
+  await markSession(req, token);
+  jar.set(devCookie, token, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",

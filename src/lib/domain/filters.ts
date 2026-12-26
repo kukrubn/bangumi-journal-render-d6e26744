@@ -61,7 +61,7 @@ export function filterEntries(
         cmp = title(a).localeCompare(title(b), "zh-CN");
         break;
       case "added":
-        cmp = b.created_at.localeCompare(a.created_at);
+        cmp = Date.parse(b.created_at) - Date.parse(a.created_at);
         break;
       case "premiere":
         cmp = (b.premiere_date ?? "").localeCompare(a.premiere_date ?? "");
@@ -73,7 +73,9 @@ export function filterEntries(
         cmp = descending(debt.get(a.id) ?? null, debt.get(b.id) ?? null);
         break;
       default:
-        cmp = (b.last_watched_at ?? b.created_at).localeCompare(a.last_watched_at ?? a.created_at);
+        // Optimistic timestamps are UTC. Postgres may use a local offset.
+        cmp =
+          Date.parse(b.last_watched_at ?? b.created_at) - Date.parse(a.last_watched_at ?? a.created_at);
     }
     return cmp || a.id.localeCompare(b.id);
   });

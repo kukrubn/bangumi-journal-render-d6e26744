@@ -1,4 +1,5 @@
 import { ListFilter } from "lucide-react";
+import { useMemo } from "react";
 import { airLabels, type Entry } from "@/lib/domain/library";
 import { genres, type Facets } from "@/lib/domain/filters";
 import type { Tag } from "@/lib/domain/journal";
@@ -18,13 +19,21 @@ export function LibraryFacets({
   clear: () => void;
   sidebar?: boolean;
 }) {
-  const kinds = [...new Set(entries.flatMap(genres))].sort((a, b) => a.localeCompare(b, "zh-CN"));
-  const years = [
-    ...new Set(entries.flatMap((e) => (e.premiere_date ? [e.premiere_date.slice(0, 4)] : []))),
-  ]
-    .sort()
-    .reverse();
-  const platforms = [...new Set(entries.flatMap((e) => (e.platform ? [e.platform] : [])))].sort();
+  const kinds = useMemo(
+    () => [...new Set(entries.flatMap(genres))].sort((a, b) => a.localeCompare(b, "zh-CN")),
+    [entries],
+  );
+  const years = useMemo(
+    () =>
+      [...new Set(entries.flatMap((e) => (e.premiere_date ? [e.premiere_date.slice(0, 4)] : [])))]
+        .sort()
+        .reverse(),
+    [entries],
+  );
+  const platforms = useMemo(
+    () => [...new Set(entries.flatMap((e) => (e.platform ? [e.platform] : [])))].sort(),
+    [entries],
+  );
   const count = [value.air, value.platform, value.genre, value.year, ...value.tags].filter(
     Boolean,
   ).length;
