@@ -124,6 +124,39 @@ export async function checkBrowserSync(
       headers: { "X-Journal-Owner": whole.owner.uid },
     });
     assert.equal(guard.status(), 412);
+    // One account, two clients. No organizer state is available to the inviting account.
+    const organizer = {
+      series: [{ id: randomUUID(), name: "晴日系列", entryIds: [id] }],
+      reminders: { muted: [id], read: [], threshold: 3, quiet: null },
+    };
+    const writePrefs = (page: Page, version: number | null) =>
+      page.request.patch(url + "/api/library/organizer", {
+        headers: { "X-Journal-Owner": whole.owner.uid },
+        data: { version, organizer },
+      });
+    assert.equal((await writePrefs(admin, null)).status(), 412);
+    assert.equal((await writePrefs(desktop, null)).status(), 200);
+    assert.equal((await writePrefs(mobile, null)).status(), 409);
+    assert.equal((await api(admin, "library/sync")).delta.organizer?.series?.some(
+      (g: { name: string }) => g.name === "晴日系列",
+    ) ?? false, false);
+    await mobile.locator(".bottom-nav a:visible[href='/settings']").click();
+    await click(mobile, "立即同步");
+    await see(mobile, "已同步");
+    await mobile.locator(".bottom-nav a:visible[href='/library']").click();
+    await click(mobile, "我的系列");
+    await see(mobile, "晴日系列");
+    await click(mobile, "关闭");
+    await mobile.getByRole("button", { name: /^通知中心/ }).click();
+    await click(mobile, "提醒设置");
+    await mobile.getByLabel("攒番提醒集数").fill("6");
+    await click(mobile, "保存提醒设置");
+    await see(mobile, "暂无提醒");
+    await click(mobile, "关闭");
+    const synced = (await api(desktop, "library/sync")).delta;
+    assert.equal(synced.organizer.reminders.threshold, 6);
+    assert.deepEqual(synced.organizer.series, organizer.series);
+    assert.equal((await writePrefs(desktop, 1)).status(), 409);
     await mobile.context().setOffline(true);
     await click(mobile, "进度加一 晴日");
     await click(mobile, "写短评");
@@ -135,6 +168,9 @@ export async function checkBrowserSync(
     await click(mobile, "关闭");
     await mobile.reload();
     await see(mobile, "离线 · 2 项待传");
+    await click(mobile, "我的系列");
+    await see(mobile, "晴日系列");
+    await click(mobile, "关闭");
     assert.equal(await mobile.locator(".entry-card .progress-info b").textContent(), "1");
     await click(mobile, "进度加一 晴日");
     await click(mobile, "撤销");
@@ -249,6 +285,15 @@ export async function checkBrowserSync(
     await see(desktop, "已删除番剧");
     await see(desktop, "已同步");
     assert.equal((await api(desktop, "library")).entries.length, 1);
+    const { checkSeries } = await import("./series-browser.fixture.mts");
+    const { checkDiscovery } = await import("./discovery-browser.fixture.mts");
+    const { checkToday } = await import("./today-browser.fixture.mts");
+    for (const run of [checkDiscovery, checkToday, checkSeries]) {
+      const guest = await open(390, true);
+      await guest.goto(url + "/guest");
+      await run(guest);
+      await guest.close();
+    }
     if (process.env.JOURNAL_TEST_BENCH === "1") {
       const { measureShelf } = await import("./performance.fixture.mts");
       const page = await open(1280, true);

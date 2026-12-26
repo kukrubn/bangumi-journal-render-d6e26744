@@ -177,6 +177,7 @@ export function CollectionPage({ view: initial }: { view: View }) {
           <Collection
             initial={shelf.entries}
             initialIndex={shelf.index}
+            initialPreferences={shelf}
             initialDay={shanghaiDay()}
             view={collection}
             ownerId={owner.uid}

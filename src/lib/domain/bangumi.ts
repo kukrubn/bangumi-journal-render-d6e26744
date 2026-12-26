@@ -11,6 +11,12 @@ import {
 
 import { parseCatalogLength } from "./duration.ts";
 
+export function importStatus(input: unknown) {
+  if (input === undefined || input === "planned") return "planned";
+  if (input === "watching") return "watching";
+  throw new AppError(422, "仅可加入想看或在看");
+}
+
 export type SubjectPreview = {
   id: number;
   title_cn: string | null;

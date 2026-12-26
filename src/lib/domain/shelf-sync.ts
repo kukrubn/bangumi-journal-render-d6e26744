@@ -11,6 +11,7 @@ import {
 import { watchRange } from "./history.ts";
 import type { JournalIndex, Note, WatchEvent } from "./journal.ts";
 import type { Profile } from "./profile.ts";
+import type { Preferences } from "./organizer.ts";
 
 export type Identity = {
   uid: string;
@@ -19,12 +20,10 @@ export type Identity = {
   admin: boolean;
   profile?: Profile;
 };
-export type Shelf = {
+export type Shelf = Preferences & {
   cursor: string;
   entries: Entry[];
   index: JournalIndex;
-  minutes: number;
-  settingsVersion: number | null;
 };
 export type Patch = Partial<
   Pick<JournalIndex, "notes" | "links" | "assignments" | "episodes" | "tags">
@@ -36,7 +35,7 @@ export type Patch = Partial<
 export type Delta =
   | { kind: "same"; cursor: string }
   | ({ kind: "full" } & Shelf)
-  | ({ kind: "delta"; patch: Patch } & Pick<Shelf, "cursor" | "minutes" | "settingsVersion">);
+  | ({ kind: "delta"; patch: Patch } & Pick<Shelf, "cursor" | "minutes" | "settingsVersion" | "organizer">);
 
 type Envelope = { id: string; entryId: string; at: string };
 type NoteFields = Pick<Note, "body" | "episode_number" | "position_seconds">;
@@ -140,7 +139,9 @@ export function patchIds(p: Patch) {
 export function mergeShelf(base: Shelf | null, delta: Delta): Shelf {
   if (delta.kind === "full") {
     const { cursor, entries, index, minutes, settingsVersion } = delta;
-    return { cursor, entries, index, minutes, settingsVersion };
+    const shelf: Shelf = { cursor, entries, index, minutes, settingsVersion };
+    if (delta.organizer !== undefined) shelf.organizer = delta.organizer;
+    return shelf;
   }
   if (!base) throw new AppError(409, "本机缺少完整片单，请重新同步");
   if (delta.kind === "same") return base;
@@ -173,7 +174,8 @@ export function mergeShelf(base: Shelf | null, delta: Delta): Shelf {
       if (!removed.has(id)) index.watch_events.push(...rows);
   }
   if (p.tags) index.tags = p.tags;
-  return { cursor, entries, index, minutes, settingsVersion };
+  const organizer = delta.organizer === undefined ? base.organizer : delta.organizer;
+  return { cursor, entries, index, minutes, settingsVersion, organizer };
 }
 
 export const finished = (row: Entry) =>

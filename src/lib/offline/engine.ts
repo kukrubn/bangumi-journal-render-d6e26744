@@ -422,7 +422,10 @@ export class ShelfEngine {
       const action = this.state.pending.find((p) => !p.failure)?.action;
       if (!initialRead && !this.requestRead && !action) return;
       initialRead = false;
-      const cursor = this.requestFull ? null : (this.base?.shelf.cursor ?? null);
+      // v1.2 clients could advance the cursor without retaining the organizer.
+      const cursor = this.requestFull || this.base?.shelf.organizer === undefined
+        ? null
+        : this.base.shelf.cursor;
       const version = this.revision;
       const before = this.confirmations;
       this.requestFull = this.requestRead = false;

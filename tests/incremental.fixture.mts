@@ -31,6 +31,10 @@ export async function checkIncremental(shelf: RunAs, alice: string, bob: string)
     return result!;
   }
   const start = mergeShelf(null, await call(alice));
+  const organizer = {
+    series: [{ id: randomUUID(), name: "春季篇", entryIds: [entryId] }],
+    reminders: { muted: [entryId], read: [], quiet: null, threshold: 4 },
+  };
   const other = mergeShelf(null, await call(bob));
   await assert.rejects(call(randomUUID()), { code: "42501" });
   await shelf(alice, async (c) => {
@@ -47,6 +51,7 @@ export async function checkIncremental(shelf: RunAs, alice: string, bob: string)
   await assert.rejects(call(bob, other.cursor, action), { code: "P0002" });
   const plus = await call(alice, made.cursor, action);
   assert(plus.kind === "delta");
+  assert.equal(plus.organizer, undefined);
   assert.equal(plus.patch.entries?.length, 1);
   assert.equal(plus.patch.episodes, undefined);
   assert.equal(plus.patch.events?.[entryId][0].id, action.id);
@@ -128,13 +133,16 @@ export async function checkIncremental(shelf: RunAs, alice: string, bob: string)
       [entryId],
     );
     await c.query(
-      "insert into public.user_settings(owner_id,minutes_per_episode) values($1,19) on conflict(owner_id) do update set minutes_per_episode=19",
-      [alice],
+      "insert into public.user_settings(owner_id,minutes_per_episode,organizer) values($1,19,$2) on conflict(owner_id) do update set minutes_per_episode=19,organizer=excluded.organizer",
+      [alice, organizer],
     );
   });
   const children = await call(alice, cleared.cursor);
   assert(children.kind === "delta");
   assert.equal(children.minutes, 19);
+  assert.deepEqual(children.organizer, organizer);
+  assert.deepEqual(mergeShelf(null, await call(bob)).organizer, other.organizer);
+  assert.deepEqual(mergeShelf(null, await call(alice)).organizer, organizer);
   assert.equal(children.patch.links?.[entryId][0].label, "播放");
   assert.deepEqual(children.patch.assignments?.[entryId], [tag]);
   assert(children.patch.tags?.some((t) => t.id === tag));
@@ -151,6 +159,8 @@ export async function checkIncremental(shelf: RunAs, alice: string, bob: string)
   });
   const childDeletes = await call(alice, children.cursor);
   assert(childDeletes.kind === "delta");
+  assert.equal(childDeletes.organizer, undefined);
+  assert.deepEqual(mergeShelf(fresh, childDeletes).organizer, organizer);
   assert.deepEqual(childDeletes.patch.assignments?.[entryId], []);
   assert.deepEqual(childDeletes.patch.links?.[entryId], []);
   assert.deepEqual(childDeletes.patch.episodes?.[entryId], []);

@@ -7,7 +7,7 @@ export function csvCell(value: unknown): string {
   let s =
     value === null || value === undefined
       ? ""
-      : Array.isArray(value)
+      : typeof value === "object"
         ? JSON.stringify(value)
         : String(value);
   if (typeof value === "string" && (/^[\t\r\n]/.test(s) || /^\s*[=+\-@＝＋－＠]/u.test(s)))

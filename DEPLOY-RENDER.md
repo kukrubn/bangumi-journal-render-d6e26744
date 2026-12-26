@@ -17,6 +17,15 @@
 3. 在 Render 的 Environment 设置生产值。沿用本机的 `JOURNAL_DEV_EMAIL`、`JOURNAL_DEV_OWNER`、`JOURNAL_DEV_PASSWORD_HASH` 和 `BANGUMI_USER_AGENT`；`JOURNAL_DATABASE_URL` 使用第 1 步的受限运行角色。Blueprint 自动生成独立的 `JOURNAL_DEV_JWT_SECRET`。CLI 部署也可以将这六项放进仅运行时读取的 `journal.env` Secret File。管理员连接仅供迁移。生产账号配置随环境注入，源码和 Git 历史仅包含变量名称。[Render 密钥配置](https://render.com/docs/configure-environment-variables)
 4. 服务达到 **Live** 后，从 Dashboard 复制实际的 `https://…onrender.com` 域名。免费 Web Service 无访问 15 分钟后休眠，再次打开约需一分钟唤醒。片单保存在 Neon，服务重启后仍可读取。[Render 免费服务](https://render.com/docs/free) · [Neon 免费计划](https://neon.com/docs/introduction/plans)
 
+## 升级到 v1.3.0
+
+从 v1.2.1 升级只增加 [20261226001200_series_reminders.sql](./supabase/migrations/20261226001200_series_reminders.sql)。迁移为 `user_settings` 增加可空的 `organizer` 列，沿用现有账号行级权限、版本和备份策略。首次读取包含该列，后续仅在设置变化时同步。无需新增环境变量、计划任务或安卓安装包。
+
+1. 先在常用设备完成同步，保留数据库备份并导出个人 JSON。从待发布分支的可信终端沿用原库的 `JOURNAL_DB_ADMIN_URL`、`JOURNAL_DATABASE_URL` 和 `JOURNAL_DEV_OWNER`，执行 `node scripts/cloud-db.mjs`。已有库不要加 `--initialize`。从 v1.2.1 升级预期应用一份迁移，重跑应为零份。Windows 本机开发库由 `npm.cmd run dev` 的启动脚本按顺序补齐。
+2. 确认迁移通过后合并并部署相同提交。在「设置与数据 → 关于应用」核对 v1.3.0 和离线页面。联网刷新两台设备，确认旧片单数量、进度和笔记。
+3. 使用测试账号新建系列，另一端同步后调整顺序和免打扰时间。回到首台设备同步核对，再断网重开检查缓存。用另一账号确认系列互不可见。导出 JSON 后在当前片单预览恢复，应无额外冲突。检查「新番探索」及「续作与外传」能加载公开条目。
+4. 如需回退，先保存当前数据库和新版备份，回退 Web 构建并保留新增列及函数。旧版不识别新备份字段，回退期间暂停恢复和修改新设置，保留原会话和数据库配置。
+
 ## 升级到 v1.2.1
 
 已有 v1.2.0 站点只新增 [20261226001100_incremental_shelf.sql](./supabase/migrations/20261226001100_incremental_shelf.sql)。它为每个账号维护变化记录和操作回执，增加两个通过账号权限检查的同步函数。已有账号、原片单和观看记录保留。首次读取会包括迁移前写入的数据。

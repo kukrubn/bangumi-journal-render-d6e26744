@@ -1,4 +1,5 @@
 import { operationId } from "../domain/operation-id.ts";
+import { parseOrganizer } from "../domain/organizer.ts";
 import { historyResult, watchRange } from "../domain/history.ts";
 import {
   shanghaiDay,
@@ -42,6 +43,23 @@ export function indexEpisodes(state: GuestState) {
     (episodes[ep.entry_id] ??= []).push(ep);
   return episodes;
 }
+export function saveOrganizer(state: GuestState, p: Record<string, unknown>) {
+  const organizer = parseOrganizer(p.organizer);
+  const rows = state.tables.user_settings;
+  const current = rows[0];
+  if (current) {
+    if (p.version === null) throw new AppError(409, "另一窗口已修改设置，请刷新后重试");
+    verifyVersion(current.version, p.version);
+    current.organizer = organizer;
+    changed(current);
+  } else {
+    if (p.version !== null) throw new AppError(409, "设置已变化，请刷新后重试");
+    rows.push({ ...stamps(), theme: "system", minutes_per_episode: 24, organizer });
+  }
+  state.revision++;
+  return { settingsVersion: rows[0].version, minutes: rows[0].minutes_per_episode, organizer };
+}
+
 export function readShelf(state: GuestState) {
   const t = state.tables;
   const index: JournalIndex = {
@@ -59,7 +77,13 @@ export function readShelf(state: GuestState) {
   for (const l of [...t.watch_links].sort((a, b) => a.created_at.localeCompare(b.created_at)))
     (index.links[l.entry_id] ??= []).push(l);
   for (const a of t.entry_tags) (index.assignments[a.entry_id] ??= []).push(a.tag_id);
-  return { entries: t.library_entries.map(viewEntry), index };
+  const settings = t.user_settings[0];
+  return {
+    entries: t.library_entries.map(viewEntry), index,
+    minutes: settings?.minutes_per_episode ?? 24,
+    settingsVersion: settings?.version ?? null,
+    organizer: settings?.organizer ?? null,
+  };
 }
 function createEntry(state: GuestState, id: string, values: ReturnType<typeof cleanManual>) {
   const row: LocalEntry = {
@@ -84,11 +108,11 @@ export function manual(state: GuestState, p: Record<string, unknown>) {
     createEntry(state, id, cleanManual(p.values));
   return { entry: viewEntry(row), suggestCompletion: completion(row) };
 }
-export function importSource(state: GuestState, source: SourceSubject) {
+export function importSource(state: GuestState, source: SourceSubject, watch_status: "planned" | "watching" = "planned") {
   let row = state.tables.library_entries.find((e) => e.bangumi_id === source.bangumi_id);
   const created = !row;
   if (!row) {
-    row = createEntry(state, operationId(), cleanManual(source));
+    row = createEntry(state, operationId(), cleanManual({ ...source, watch_status }));
     Object.assign(row, source, {
       locked_fields: [],
       metadata_fetched_at: new Date().toISOString(),
