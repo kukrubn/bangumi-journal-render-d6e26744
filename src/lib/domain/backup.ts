@@ -7,12 +7,13 @@ import {
   record,
   uuid,
 } from "./library.ts";
+import { mapOrganizer, parseOrganizer, type Organizer } from "./organizer.ts";
 
 const stamps = { created_at: "stamp", updated_at: "stamp", version: "positive64" };
 const idRow = { id: "id", ...stamps };
 const child = { ...idRow, entry_id: "id" };
 const schema = {
-  user_settings: { ...stamps, minutes_per_episode: "positive", theme: "text" },
+  user_settings: { ...stamps, minutes_per_episode: "positive", theme: "text", organizer: "organizer?" },
   library_entries: {
     ...idRow,
     bangumi_id: "positive?",
@@ -68,7 +69,7 @@ export const tableLabels: Record<BackupTable, string> = {
   entry_tags: "标签关联",
   watch_events: "观看记录",
 };
-export type Cell = string | number | boolean | string[] | null;
+export type Cell = string | number | boolean | string[] | Organizer | null;
 export type BackupRow = Record<string, Cell>;
 export type Tables = Record<BackupTable, BackupRow[]>;
 export function backupVersion(tables: Tables): 1 | 2 {
@@ -109,6 +110,8 @@ function timestamp(v: unknown) {
 function readCell(kind: string, v: unknown, key: string): Cell {
   if (kind.endsWith("?") && (v === null || (typeof v === "string" && !v.trim()))) return null;
   switch (kind.replace(/\?$/, "")) {
+    case "organizer":
+      return parseOrganizer(v);
     case "id":
       return uuid(v).toLowerCase();
     case "text":
@@ -152,6 +155,7 @@ function parseRow(table: BackupTable, source: Record<string, unknown>, legacy: b
     if (key !== "owner_id" && !Object.hasOwn(definitions, key)) invalid("包含未知字段 " + key);
   for (const [key, kind] of Object.entries(definitions)) {
     const missingDuration = legacy && !Object.hasOwn(source, key) && key.endsWith("duration_seconds");
+    if (key === "organizer" && !Object.hasOwn(source, key)) continue;
     row[key] = readCell(kind, missingDuration ? null : source[key], key);
   }
   switch (table) {
@@ -215,6 +219,7 @@ function natural(table: BackupTable, r: BackupRow): string | null {
   }
 }
 function comparable(field: string, v: Cell) {
+  if (field === "organizer" && v != null) return JSON.stringify(parseOrganizer(v));
   if (field === "locked_fields" && Array.isArray(v)) return JSON.stringify([...new Set(v)].sort());
   if (field.endsWith("_at") && v !== null) return timestamp(v);
   return JSON.stringify(v);
@@ -250,7 +255,9 @@ export function planRestore(
   const preview: Preview = { added: 0, unchanged: 0, conflicts: [], invalid: [] };
   const parents = new Map<string, string>(),
     tags = new Map<string, string>();
-  for (const table of backupTables) {
+  // Resolve natural Bangumi IDs before remapping references inside user settings.
+  const order: BackupTable[] = [...backupTables.filter(t => t !== "user_settings"), "user_settings"];
+  for (const table of order) {
     if (legacy && table === "watch_events" && !Object.hasOwn(tables, table)) continue;
     const incoming = tables[table];
     if (!Array.isArray(incoming)) invalid("缺少备份表 " + table);
@@ -275,7 +282,7 @@ export function planRestore(
         const byUuid = byId.get(sourceId);
         if (byUuid && bySource && byUuid.id !== bySource.id)
           invalid("UUID 与来源索引对应不同的本地记录");
-        const match = byUuid ?? bySource;
+        let match = byUuid ?? bySource;
         if (match && r.entry_id && match.entry_id !== r.entry_id)
           invalid("UUID 对应另一部番的子记录");
         if (byUuid && ["library_entries", "episode_schedule"].includes(table)) {
@@ -292,6 +299,16 @@ export function planRestore(
         if (table === "library_entries") parents.set(sourceId, targetId);
         if (table === "personal_tags") tags.set(sourceId, targetId);
         if (r.id) r.id = targetId;
+        if (table === "user_settings") {
+          // Ignore stale references on both sides when previewing an export
+          // immediately after deleting a title. Never mutate the source snapshot.
+          if (match?.organizer) {
+            const active = new Map(local.library_entries.map(e => [String(e.id), String(e.id)]));
+            match = { ...match, organizer: mapOrganizer(parseOrganizer(match.organizer), active) };
+          }
+          if (r.organizer) r.organizer = mapOrganizer(r.organizer as Organizer, parents);
+          else if (match && !Object.hasOwn(source, "organizer")) r.organizer = match.organizer ?? null;
+        }
         if (!match) {
           changes[table].push(r);
           preview.added++;

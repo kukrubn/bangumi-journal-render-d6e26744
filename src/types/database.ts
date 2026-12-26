@@ -1,4 +1,5 @@
 // Public schema mirrored from the project migrations. See PHASE2.md for CLI generation.
+import type { Organizer } from "../lib/domain/organizer.ts";
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 type Relation<Name extends string, Column extends string, Target extends string> = {
   foreignKeyName: Name;
@@ -24,7 +25,8 @@ export type Database = {
       user_settings: Table<
         {
           owner_id: string;
-          minutes_per_episode: number;
+            minutes_per_episode: number;
+            organizer: Organizer | null;
           theme: string;
           created_at: string;
           updated_at: string;

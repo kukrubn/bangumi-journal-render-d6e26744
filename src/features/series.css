@@ -1,0 +1,272 @@
+.series-manager {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.series-manager label {
+  display: grid;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.series-manager select {
+  font-size: 1rem;
+  text-overflow: ellipsis;
+}
+.series-manager small,
+.series-manager .series-hint,
+.series-manager .series-picker p,
+.series-manager .series-empty p {
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+.series-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 0.45rem;
+  background: var(--control);
+  padding: 1.4rem 0.75rem;
+  border-radius: 0.8rem;
+}
+.series-empty svg {
+  color: var(--brand);
+}
+.series-hint button {
+  margin-left: 0.35rem;
+}
+.series-form,
+.series-commands,
+.series-tools,
+.series-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.series-form .btn,
+.series-commands .btn {
+  flex: none;
+}
+.series-group {
+  border: 1px solid var(--line);
+  border-radius: 0.82rem;
+  background: var(--surface);
+}
+.series-summary {
+  width: 100%;
+  text-align: left;
+  padding: 0.95rem;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.24rem 0.85rem;
+}
+.series-summary > svg {
+  grid-column: 2;
+  grid-row: 1 / 4;
+  color: var(--muted);
+}
+.series-summary[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+.series-name {
+  font-weight: 700;
+}
+.series-meter {
+  background: var(--line);
+  height: 0.32rem;
+  border-radius: 1rem;
+  overflow: hidden;
+  margin-top: 0.2rem;
+}
+.series-meter span {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+}
+.series-next {
+  display: block;
+  text-align: left;
+  background: var(--tint);
+  color: var(--accent);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.65rem 0.95rem;
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+.series-inside {
+  padding: 0.6rem 0.95rem;
+}
+.series-commands {
+  flex-wrap: wrap;
+  gap: 0.1rem;
+}
+.series-commands .btn.small {
+  padding-inline: 0.65rem;
+}
+.series-commands .danger-ghost {
+  margin-left: auto;
+}
+.series-confirm,
+.series-picker {
+  background: var(--control);
+  padding: 0.7rem;
+  border-radius: 0.75rem;
+  margin-block: 0.4rem;
+}
+.series-confirm .series-commands {
+  justify-content: flex-end;
+  margin-top: 0.55rem;
+  gap: 0.45rem;
+}
+.series-option {
+  width: 100%;
+  min-height: 2.75rem;
+  text-align: left;
+  justify-content: space-between;
+  padding: 0.4rem;
+  font-size: 0.9rem;
+  border-radius: 0.55rem;
+}
+.series-picker p {
+  padding: 0.65rem 0 0.1rem;
+}
+.series-manager li {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.68rem 0;
+  border-top: 1px solid var(--line);
+}
+.series-inside ol {
+  margin-top: 0.5rem;
+}
+.series-entry {
+  flex: 1 1 0;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.65rem;
+}
+.series-entry strong,
+.series-entry small,
+.series-related-info a {
+  display: block;
+}
+.series-entry strong,
+.series-related-info a {
+  font-weight: 650;
+  font-size: 0.93rem;
+}
+.series-entry .mini-cover {
+  width: 2.6rem;
+  height: 3.55rem;
+}
+.series-number {
+  font-variant-numeric: tabular-nums;
+  color: var(--brand);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+.series-tools {
+  gap: 0.1rem;
+}
+.series-tools button {
+  display: grid;
+  place-items: center;
+  padding: 0.3rem;
+  font-size: 0.85rem;
+  color: var(--brand);
+  border-radius: 0.55rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+.series-tools button:last-child {
+  color: var(--danger);
+  margin-left: 0.3rem;
+}
+.series-tools button:hover:not(:disabled),
+.series-option:hover:not(:disabled) {
+  background: var(--tint);
+}
+.series-entry:hover strong,
+.series-related-info a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.series-related-info {
+  flex: 1;
+  min-width: 0;
+}
+.series-related-info small {
+  color: var(--brand);
+  font-weight: 650;
+}
+.series-related-info button {
+  font-size: 0.81rem;
+  padding-block: 0.4rem;
+}
+.series-related-info a svg {
+  display: inline;
+  vertical-align: baseline;
+}
+.series-status {
+  position: sticky;
+  bottom: 0.35rem;
+  padding: 0.7rem 0.95rem;
+  border-radius: 0.65rem;
+  background: var(--control);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.series-status[role="alert"] {
+  color: var(--danger);
+}
+@media (max-width: 540px) {
+  .series-inside li {
+    display: grid;
+    gap: 0.35rem;
+  }
+  .series-tools {
+    justify-content: flex-end;
+  }
+  .series-tools button:first-child:not(:has(svg)) {
+    margin-right: auto;
+  }
+  .series-inside {
+    padding-inline: 0.7rem;
+  }
+  .series-summary {
+    padding-inline: 0.7rem;
+  }
+  .series-commands .btn.small {
+    padding-inline: 0.48rem;
+  }
+  .series-manager .tabs button {
+    font-size: 0.8rem;
+  }
+  .series-form .btn.small {
+    padding-inline: 0.6rem;
+  }
+}
+@media (max-width: 370px) {
+  .series-manager .tabs svg {
+    display: none;
+  }
+  .series-manager .series-related li {
+    flex-wrap: wrap;
+  }
+  .series-related .btn {
+    flex-basis: 100%;
+  }
+  .series-form {
+    flex-wrap: wrap;
+  }
+  .series-form input {
+    flex: 1 1 8rem;
+  }
+}

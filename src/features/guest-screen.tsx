@@ -7,6 +7,7 @@ import { exportGuestFile, loadGuestCsv } from "@/lib/guest/transport";
 import { shanghaiDay, type Entry } from "@/lib/domain/library";
 import type { JournalIndex } from "@/lib/domain/journal";
 import type { DashboardData } from "@/lib/domain/dashboard";
+import type { Preferences } from "@/lib/domain/organizer";
 import { Library } from "./library";
 import { Dashboard } from "./dashboard";
 import { BackupPanel } from "./backup-panel";
@@ -32,7 +33,7 @@ export function GuestLaunchPreference() {
   return null;
 }
 
-type Shelf = { entries: Entry[]; index: JournalIndex };
+type Shelf = { entries: Entry[]; index: JournalIndex } & Preferences;
 type View = "library" | "calendar" | "dashboard";
 
 export function GuestScreen({ view }: { view: View }) {
@@ -63,6 +64,7 @@ export function GuestScreen({ view }: { view: View }) {
         view={view}
         initial={shelf.entries}
         initialIndex={shelf.index}
+        initialPreferences={shelf}
         initialDay={shanghaiDay()}
         ownerId="local-guest"
         email=""

@@ -65,13 +65,13 @@ export async function addManual(a: Owner, p: Record<string, unknown>) {
       entry.watch_status !== "completed",
   };
 }
-export async function importSubject(a: Owner, input: unknown) {
+export async function importSubject(a: Owner, input: unknown, watch_status: "planned" | "watching" = "planned") {
   const id = parseSubjectId(input),
     source = await getSubject(a.db, id);
   const stamp = new Date().toISOString();
   const { data, error } = await shelf(a)
     .upsert(
-      { ...source, owner_id: a.uid, metadata_fetched_at: stamp },
+      { ...source, watch_status, owner_id: a.uid, metadata_fetched_at: stamp },
       { onConflict: "owner_id,bangumi_id", ignoreDuplicates: true },
     )
     .select("*");

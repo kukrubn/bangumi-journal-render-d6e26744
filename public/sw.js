@@ -1,7 +1,7 @@
 // Only the eight static public documents, immutable build assets and approved
 // public covers may use Cache Storage. Private data lives in IndexedDB.
 const prefix = "bangumi-journal-shell-";
-const version = "1.2.1";
+const version = "1.3.0";
 const cacheName = prefix + version;
 const covers = "bangumi-journal-covers-v1";
 const fallback = "/offline.html";

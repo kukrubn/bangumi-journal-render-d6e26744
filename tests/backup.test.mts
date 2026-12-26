@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { unzipSync, strFromU8 } from "fflate";
 import { cleanManual } from "../src/lib/domain/library.ts";
+import { emptyOrganizer } from "../src/lib/domain/organizer.ts";
 import {
   backupTables,
   backupVersion,
@@ -79,6 +80,32 @@ test("备份往返包括手动章节、资料锁、时长、观看记录和书�
   assert.equal(add.preview.invalid.length, 0);
   assert.deepEqual(add.changes, t);
   assert.equal(planRestore(saved, t).preview.unchanged, 8);
+});
+test("系列、静音和已读记录随 Bangumi 条目重映射，旧备份不清空设置", () => {
+  const source = data();
+  const organizer = emptyOrganizer();
+  organizer.series.push({ id: uid(8), name: "续作", entryIds: [uid(1), uid(9)] });
+  organizer.reminders.muted.push(uid(1).toUpperCase());
+  organizer.reminders.read.push(uid(1).toUpperCase() + ":release:2026-04-01");
+  source.user_settings[0].organizer = organizer;
+  const same = planRestore(file(source), source);
+  assert.deepEqual(same.preview.invalid, []);
+  assert.deepEqual(same.preview.conflicts, [], "deleted series members must not cause a conflict");
+  const local = emptyTables();
+  local.library_entries.push({ ...source.library_entries[0], id: uid(20) });
+  const { changes, preview } = planRestore(file(source), local);
+  assert.deepEqual(preview.invalid, []);
+  assert.deepEqual(changes.user_settings[0].organizer, {
+    series: [{ id: uid(8), name: "续作", entryIds: [uid(20)] }],
+    reminders: { ...organizer.reminders, muted: [uid(20)], read: [uid(20) + ":release:2026-04-01"] },
+  });
+  local.user_settings = changes.user_settings;
+  const older = data();
+  older.user_settings[0].minutes_per_episode = 25;
+  const restored = planRestore(file(older), local, new Set(["user_settings:settings"]));
+  assert.deepEqual(restored.changes.user_settings[0].organizer, local.user_settings[0].organizer);
+  organizer.series[0].entryIds.push(uid(1));
+  assert.equal(planRestore(file(source), local).preview.invalid.length, 1);
 });
 test("按来源与标签名映射父 UUID，子表重建且重放不产生副本", () => {
   const t = data(),

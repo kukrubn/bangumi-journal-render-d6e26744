@@ -38,7 +38,7 @@ async function slot(db: Db | null) {
     await sleep(ms);
   }
 }
-async function upstream(db: Db | null, path: string, ttl: number, payload?: object): Promise<unknown> {
+export async function upstream(db: Db | null, path: string, ttl: number, payload?: object): Promise<unknown> {
   const key = path + JSON.stringify(payload ?? null),
     hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.value;

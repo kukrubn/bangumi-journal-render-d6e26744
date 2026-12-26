@@ -25,6 +25,7 @@ export function emptyGuest(): GuestState {
 // Existing IndexedDB snapshots gain only empty history and unknown metadata.
 export function upgradeGuest(state: GuestState): GuestState {
   state.tables.watch_events ??= [];
+  for (const row of state.tables.user_settings) row.organizer ??= null;
   for (const row of state.tables.library_entries) row.average_duration_seconds ??= null;
   for (const row of state.tables.episode_schedule) row.duration_seconds ??= null;
   return state;

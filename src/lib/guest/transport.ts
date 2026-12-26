@@ -1,4 +1,4 @@
-import { parseSubjectId, type SourceSubject } from "../domain/bangumi.ts";
+import { importStatus, parseSubjectId, type SourceSubject } from "../domain/bangumi.ts";
 import { AppError, integer, optionalText, record, uuid } from "../domain/library.ts";
 import { minutesPerEpisode, summarize } from "../domain/dashboard.ts";
 import { rankDurations } from "../domain/duration.ts";
@@ -16,6 +16,7 @@ import {
   manual,
   progress,
   saveHistory,
+  saveOrganizer,
   readShelf,
   remove,
   stamps,
@@ -63,7 +64,7 @@ function dashboard(state: GuestState, method: string, p: Record<string, unknown>
     changed(settings);
   } else {
     if (p.version !== null) throw new AppError(409, "请刷新后重试");
-    settings = { ...stamps(), theme: "system", minutes_per_episode: minutes };
+    settings = { ...stamps(), theme: "system", minutes_per_episode: minutes, organizer: null };
     rows.push(settings);
   }
   state.revision++;
@@ -96,9 +97,12 @@ export async function guestRequest(
   const sourcePath = /^\/api\/bangumi\/subjects\/(\d+)$/.exec(path);
   if (sourcePath && method === "GET") return subject(parseSubjectId(sourcePath[1]), signal);
   if (path === "/api/library/import" && method === "POST") {
+    const status = importStatus(p.status);
     const result = await subject(parseSubjectId(p.subjectId), signal);
-    return withGuest(true, (state) => importSource(state, result.subject));
+    return withGuest(true, (state) => importSource(state, result.subject, status));
   }
+  if (path === "/api/library/organizer" && method === "PATCH")
+    return withGuest(true, (state) => saveOrganizer(state, p));
   if (path === "/api/library") {
     if (method === "GET") return withGuest(false, readShelf);
     if (method === "POST") return withGuest(true, (state) => manual(state, p));

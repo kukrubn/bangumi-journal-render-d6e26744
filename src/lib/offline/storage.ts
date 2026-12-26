@@ -75,7 +75,7 @@ export async function loadCache(db: IDBDatabase, scope: string) {
     for (const ev of row.events) index.watch_events!.push(ev);
   }
   return {
-    snapshot: { owner, scope, saved, shelf: { cursor, entries, index, minutes, settingsVersion } },
+    snapshot: { owner, scope, saved, shelf: { cursor, entries, index, minutes, settingsVersion, organizer: meta.organizer } },
     pending,
   };
 }
@@ -119,7 +119,7 @@ export async function commit(db: IDBDatabase, snapshot: Snapshot, delta: Delta, 
   )
     return false;
   const { cursor, minutes, settingsVersion, index } = shelf;
-  const meta: Metadata = { owner, scope, cursor, minutes, settingsVersion, saved, tags: index.tags };
+  const meta: Metadata = { owner, scope, cursor, minutes, settingsVersion, saved, tags: index.tags, organizer: shelf.organizer };
   state.put(meta, "current");
   if (delta.kind !== "same") {
     const ids = delta.kind === "full" ? null : patchIds(delta.patch);

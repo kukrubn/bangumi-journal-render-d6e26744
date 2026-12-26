@@ -6,11 +6,42 @@ import { edit, manual, progress, readShelf, remove } from "../src/lib/guest/shel
 import { journal } from "../src/lib/guest/journal.ts";
 import { restore } from "../src/lib/guest/backup.ts";
 import { guestRequest } from "../src/lib/guest/transport.ts";
-import { saveHistory } from "../src/lib/guest/shelf.ts";
+import { importSource, saveHistory, saveOrganizer } from "../src/lib/guest/shelf.ts";
+import { importStatus, normalizeSubject } from "../src/lib/domain/bangumi.ts";
+import { emptyOrganizer } from "../src/lib/domain/organizer.ts";
 
 const conflict = (e: unknown) => e instanceof AppError && e.status === 409;
 const id = crypto.randomUUID(),
   token = crypto.randomUUID();
+test("guest stale first write conflicts, and reminder changes preserve episode duration", () => {
+  const state = emptyGuest();
+  const organizer = emptyOrganizer();
+  const first = saveOrganizer(state, { version: null, organizer });
+  assert.equal(first.settingsVersion, 1);
+  organizer.reminders.threshold = 3;
+  assert.throws(() => saveOrganizer(state, { version: null, organizer }), conflict);
+  assert.equal(readShelf(state).organizer?.reminders.threshold, 5);
+  state.tables.user_settings[0].minutes_per_episode = 15;
+  assert.equal(saveOrganizer(state, { version: 1, organizer }).minutes, 15);
+  assert.equal(readShelf(state).organizer?.reminders.threshold, 3);
+  assert.throws(() => saveOrganizer(state, { version: 1, organizer }), conflict);
+  assert.equal(state.revision, 2);
+});
+
+test("quick collection sets status only on insert, preserving progress and settings on duplicate", () => {
+  const state = emptyGuest();
+  const subject = normalizeSubject({ id: 41, type: 2, name: "云端小镇", eps: 12 });
+  const saved = importSource(state, subject, importStatus("watching"));
+  assert.equal(saved.entry.watch_status, "watching");
+  progress(state, state.tables.library_entries[0], crypto.randomUUID(), false);
+  const repeated = importSource(state, subject, importStatus("planned"));
+  assert.equal(repeated.created, false);
+  assert.equal(repeated.entry.id, saved.entry.id);
+  assert.equal(repeated.entry.watch_status, "watching");
+  assert.equal(repeated.entry.watched_episodes, 1);
+  assert.equal(state.tables.library_entries.length, 1);
+  assert.throws(() => importStatus("completed"), AppError);
+});
 function shelf() {
   const state = emptyGuest();
   manual(state, {

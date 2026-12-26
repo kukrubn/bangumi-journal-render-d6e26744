@@ -2,6 +2,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceHeader, WorkspaceNav } from "@/components/workspace-frame";
 import {
+  Compass,
+  Layers3,
   ExternalLink,
   NotebookPen,
   Bookmark,
@@ -41,6 +43,7 @@ import { CalendarViews } from "./watch-calendar";
 import { useScheduleSync } from "./use-schedule-sync";
 import { Cover } from "./cover";
 import { TodayWatch } from "./today-watch";
+import { watchBoard } from "@/lib/domain/today";
 import { EntryEditor } from "./entry-editor";
 import { ImportDialog } from "./import-dialog";
 import { DecisionDialog } from "./decision-dialog";
@@ -48,9 +51,16 @@ import { EpisodeDetails, RecordDialog, type Recording } from "./episodes";
 import { SyncNotice, useCloud } from "./cloud";
 import { finished, type ProgressSnapshot } from "@/lib/domain/shelf-sync";
 import { WindowedGrid } from "./windowed-grid";
+import { Discovery } from "./discovery";
+import { SeriesManager } from "./series";
+import { Notifications } from "./notifications";
+import { emptyOrganizer, mapOrganizer, type Preferences, type Organizer } from "@/lib/domain/organizer";
+import "./shelf-tools.css";
 
 type Dialog =
   | { type: "new" | "import" }
+  | { type: "discover"; id?: number }
+  | { type: "series"; entry?: Entry }
   | { type: "edit" | "complete" | "delete"; entry: Entry }
   | { type: "episodes"; entry: Entry }
   | { type: "record"; options: Recording }
@@ -70,6 +80,7 @@ type Filter = keyof typeof groups;
 type Props = {
   initial: Entry[];
   initialIndex: JournalIndex;
+  initialPreferences: Preferences;
   initialDay: string;
   view: "library" | "calendar";
   ownerId: string;
@@ -81,6 +92,7 @@ type Props = {
 export function Library({
   initial,
   initialIndex,
+  initialPreferences,
   initialDay,
   view,
   ownerId,
@@ -98,6 +110,23 @@ export function Library({
     [filter, setFilter] = useState<Filter>("all"),
     [query, setQuery] = useState("");
   const entries = cloud ? initial : localEntries;
+  const board = useMemo(
+    () => view === "library" ? watchBoard(entries, index, today) : [],
+    [view, entries, index, today],
+  );
+  const [localPrefs, setPrefs] = useState<Preferences>(() => ({
+    minutes: initialPreferences.minutes,
+    settingsVersion: initialPreferences.settingsVersion,
+    organizer: initialPreferences.organizer,
+  }));
+  const prefs = cloud ? initialPreferences : localPrefs;
+  const organizer = useMemo(() => {
+    if (!prefs.organizer) return emptyOrganizer();
+    return mapOrganizer(prefs.organizer, new Map(entries.map(e => [e.id, e.id])));
+  }, [prefs.organizer, entries]);
+  const savingPrefs = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const prefsDisabled = saving || (!!cloud && (pauseSchedule || prefs.organizer === undefined));
   const [sort, setSort] = useState("recent"),
     [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState<Set<string>>(new Set()),
@@ -138,10 +167,11 @@ export function Library({
       epoch = mutation.current;
     try {
       setToday(shanghaiDay());
-      const result = await request<{ entries: Entry[]; index: JournalIndex }>("/api/library");
+      const result = await request<Preferences & { entries: Entry[]; index: JournalIndex }>("/api/library");
       if (seq === readSeq.current && epoch === mutation.current) {
         setEntries(result.entries);
         setIndex(result.index);
+        setPrefs({ minutes: result.minutes, settingsVersion: result.settingsVersion, organizer: result.organizer });
         setWarning("");
       }
     } catch (e) {
@@ -153,6 +183,35 @@ export function Library({
     guest || pauseSchedule || !!dialog || busy.size > 0,
     refresh,
   );
+  async function saveOrganizer(next: Organizer) {
+    if (prefsDisabled || savingPrefs.current) throw new AppError(409, "请等待当前同步完成");
+    savingPrefs.current = true;
+    setSaving(true);
+    try {
+      const result = await request<Preferences>("/api/library/organizer", "PATCH", {
+        organizer: next,
+        version: prefs.settingsVersion,
+      });
+      mutation.current++;
+      if (cloud) await refresh();
+      else setPrefs(result);
+    } catch (error) {
+      if (error instanceof AppError && error.status === 409) await refresh();
+      throw error;
+    } finally {
+      savingPrefs.current = false;
+      setSaving(false);
+    }
+  }
+  async function collect(id: number, status: "planned" | "watching") {
+    const existing = latest.current.find(e => e.bangumi_id === id);
+    if (existing) return existing;
+    const result = await request<Saved>("/api/library/import", "POST", { subjectId: id, status });
+    cloud?.engine.confirmed(result.entry);
+    accept(result, result.created ? "已收藏《" + title(result.entry) + "》" : "已在片单中", false);
+    return result.entry;
+  }
+  const openEntry = (entry: Entry) => setDialog({ type: "episodes", entry });
   async function journalChanged() {
     mutation.current++;
     await refresh();
@@ -471,9 +530,28 @@ export function Library({
                   手动添加
                 </button>
               </div>
+              <div className="shelf-tools" role="group" aria-label="探索与追番">
+                <button type="button" onClick={() => setDialog({ type: "discover" })}>
+                  <Compass size={18} />新番探索
+                </button>
+                <button type="button" onClick={() => setDialog({ type: "series" })}>
+                  <Layers3 size={18} />我的系列
+                </button>
+                <Notifications
+                  board={board}
+                  entries={entries}
+                  index={index}
+                  today={today}
+                  openEntry={openEntry}
+                  value={organizer.reminders}
+                  save={reminders => saveOrganizer({ ...organizer, reminders })}
+                  disabled={prefsDisabled}
+                />
+              </div>
               {filter === "all" && !query.trim() && visible.length === entries.length && (
                 <TodayWatch
-                  entries={entries}
+                  minutes={prefs.minutes}
+                  board={board}
                   index={index}
                   today={today}
                   busy={busy}
@@ -612,6 +690,12 @@ export function Library({
               写短评
             </button>
           )}
+          {notice.review?.watch_status === "completed" && notice.review.bangumi_id && (
+            <button className="undo-action" onClick={() => {
+              setDialog({ type: "series", entry: notice.review });
+              setNotice(null);
+            }}>找续作</button>
+          )}
           {notice.undo && (
             <button
               className="undo-action"
@@ -622,6 +706,27 @@ export function Library({
             </button>
           )}
         </div>
+      )}
+      {dialog?.type === "discover" && (
+        <Discovery
+          initialId={dialog.id}
+          entries={entries}
+          collect={collect}
+          close={() => setDialog(null)}
+          openEntry={openEntry}
+        />
+      )}
+      {dialog?.type === "series" && (
+        <SeriesManager
+          initialEntry={dialog.entry}
+          entries={entries}
+          collect={collect}
+          close={() => setDialog(null)}
+          openEntry={openEntry}
+          value={organizer.series}
+          save={series => saveOrganizer({ ...organizer, series })}
+          disabled={prefsDisabled}
+        />
       )}
       {dialog?.type === "episodes" &&
         entries
@@ -637,6 +742,8 @@ export function Library({
               close={() => setDialog(null)}
               edit={() => setDialog({ type: "edit", entry })}
               journal={() => openJournal(entry)}
+              discover={() => setDialog({ type: "discover", id: entry.bangumi_id ?? undefined })}
+              series={() => setDialog({ type: "series", entry })}
               plus={() => void plus(entry)}
               busy={busy.has(entry.id) || !!pending[entry.id]}
             />

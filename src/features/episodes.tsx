@@ -36,6 +36,8 @@ export function EpisodeDetails({
   close,
   edit,
   journal,
+  discover,
+  series,
   plus,
   busy,
 }: Actions & {
@@ -45,6 +47,8 @@ export function EpisodeDetails({
   close: () => void;
   edit: () => void;
   journal: () => void;
+  discover: () => void;
+  series: () => void;
   plus: () => void;
   busy: boolean;
 }) {
@@ -104,6 +108,12 @@ export function EpisodeDetails({
           </div>
         </div>
         <div className="episode-actions">
+          {entry.bangumi_id && (
+            <button className="btn neutral" onClick={discover}>番剧资料</button>
+          )}
+          <button className="btn neutral" onClick={series}>
+            {entry.bangumi_id && (!hasNext || entry.watch_status === "completed") ? "查看续作" : "系列与观看顺序"}
+          </button>
           {link && (
             <a className="btn primary" href={link} target="_blank" rel="noopener noreferrer">
               <Play size={14} />
