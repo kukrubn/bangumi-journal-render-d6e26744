@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 import type { Reply } from "../src/lib/domain/shelf-sync.ts";
+import { checkSyncedCovers } from "./reading-cover-browser.fixture.mts";
 
 // Two independent browser contexts signed into the same temporary member.
 // Run before the phone logs out and switches to the administrator.
@@ -165,6 +166,13 @@ export async function checkReadingSync(desktop: Page, mobile: Page, admin: Page)
     await progress(mobile, 9);
     await status(mobile);
     assert.deepEqual((await full(mobile)).books, [latest]);
+
+    await checkSyncedCovers(desktop, mobile, name);
+    const restored = (await full(mobile)).books[0];
+    assert.equal(restored.customCover, undefined);
+    assert.equal(restored.chapter, latest.chapter);
+    assert.deepEqual(restored.events, latest.events);
+    assert.deepEqual(restored.notes, latest.notes);
 
     await button(desktop, "编辑 " + name).click();
     await editor.getByRole("button", { name: "删除", exact: true }).click();

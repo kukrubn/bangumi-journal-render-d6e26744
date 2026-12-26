@@ -23,7 +23,20 @@ function csv(headers: string[], rows: unknown[][]) {
   );
 }
 function values(row: BackupRow, cols: string[]) {
-  return cols.map((c) => row[c]);
+  return cols.map((c) => {
+    // user_settings.csv includes the nested organizer alongside reading.csv.
+    // Preserve the rest of the row without leaking image bytes into a spreadsheet.
+    const value = row[c];
+    if (
+      c === "organizer" &&
+      value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      value.books
+    )
+      return { ...value, books: value.books.map(({ customCover, ...metadata }) => metadata) };
+    return value;
+  });
 }
 export function libraryCsv(tables: Tables) {
   const tagNames = new Map(tables.personal_tags.map((t) => [t.id, t.name]));
@@ -113,6 +126,8 @@ export function fullCsvZip(tables: Tables) {
           "目标单位",
           "估计每章字数",
           "上次阅读时间",
+          "来源封面链接",
+          "自定义封面",
         ],
         books.map((b) => [
           b.id,
@@ -142,6 +157,8 @@ export function fullCsvZip(tables: Tables) {
           b.extra?.goal ? (b.extra.goalUnit === "words" ? "字" : "章/话") : null,
           b.extra?.wordsPerChapter,
           b.extra?.lastReadAt,
+          b.cover,
+          b.customCover ? "是" : "否",
         ]),
       ),
     );

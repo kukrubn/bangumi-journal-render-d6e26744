@@ -5,8 +5,9 @@ import { Bookmark, ExternalLink, Pencil, Trash2 } from "lucide-react";
 import { ReadingTimer, SessionSummary, useReadingTimer } from "./reading-timer";
 import { emptyExtra } from "@/lib/domain/reading-extra";
 import { Modal } from "@/components/ui/dialog";
+import { BookCoverPicker } from "./reading-cover-picker";
 import { operationId } from "@/lib/client";
-import { title, shanghaiDay, type Entry } from "@/lib/domain/library";
+import { title, httpUrl, shanghaiDay, type Entry } from "@/lib/domain/library";
 import type { Book, ReadingKind, ReadingNote } from "@/lib/domain/reading";
 
 import { formatLabels as formats, readingLabels as statuses } from "@/lib/domain/reading-stats";
@@ -133,9 +134,12 @@ export function ReadingEditor({
 }) {
   const name = book.kind === "novel" ? "小说" : "漫画";
   const [deleting, setDeleting] = useState(false);
+  const [customCover, setCustomCover] = useState(book.customCover);
+  const [processingCover, setProcessingCover] = useState(false);
+  const [linkedCover, setLinkedCover] = useState(book.cover);
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy || disabled || deleting) return;
+    if (busy || disabled || deleting || processingCover) return;
     const f = new FormData(e.currentTarget);
     const text = (key: string) => String(f.get(key) ?? "").trim() || null;
     const num = (key: string) => (text(key) === null ? null : Number(f.get(key)));
@@ -143,9 +147,12 @@ export function ReadingEditor({
       volume = Number(f.get("volume"));
     const status = f.get("status") as Book["status"];
     const started = chapter > book.chapter || volume > book.volume;
+    const draft = { ...book };
+    if (customCover) draft.customCover = customCover;
+    else delete draft.customCover;
     commit(
       {
-        ...book,
+        ...draft,
         title: text("title") ?? "",
         original: text("original"),
         author: text("author"),
@@ -191,6 +198,14 @@ export function ReadingEditor({
               placeholder={"输入" + name + "名称"}
             />
           </label>
+          <BookCoverPicker
+            linked={linkedCover}
+            custom={customCover}
+            onChange={setCustomCover}
+            busy={busy || disabled || deleting}
+            processing={processingCover}
+            onProcessing={setProcessingCover}
+          />
           <div className="form-pair">
             <label>
               分类
@@ -281,6 +296,13 @@ export function ReadingEditor({
                   maxLength={2048}
                   placeholder="https://…"
                   defaultValue={book.cover ?? ""}
+                  onBlur={(e) => {
+                    try {
+                      setLinkedCover(httpUrl(e.currentTarget.value));
+                    } catch {
+                      setLinkedCover(null);
+                    }
+                  }}
                 />
               </label>
               <label>
@@ -382,12 +404,15 @@ export function ReadingEditor({
             </button>
           </footer>
         ) : (
-          <Footer {...{ busy, error, disabled, close }} label={"保存" + name}>
+          <Footer
+            {...{ busy, error, disabled: disabled || processingCover, close }}
+            label={"保存" + name}
+          >
             {!create && (
               <button
                 type="button"
                 className="btn danger-ghost"
-                disabled={busy || disabled}
+                disabled={busy || disabled || processingCover}
                 onClick={() => setDeleting(true)}
               >
                 <Trash2 size={16} />

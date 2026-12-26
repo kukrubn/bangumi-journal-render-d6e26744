@@ -29,7 +29,7 @@ async function fetchNeo(path: string): Promise<unknown> {
       headers: {
         Accept: "application/json",
         "User-Agent":
-          "kukrubn/bangumi-journal/1.5.0 (https://github.com/kukrubn/bangumi-journal-render-d6e26744)",
+          "kukrubn/bangumi-journal/1.5.1 (https://github.com/kukrubn/bangumi-journal-render-d6e26744)",
       },
       cache: "no-store",
       credentials: "omit",

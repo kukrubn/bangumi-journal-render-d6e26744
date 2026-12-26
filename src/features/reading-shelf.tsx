@@ -87,17 +87,18 @@ const unitsLeft = (book: Book) => {
 
 function ReadingCover({ book }: { book: Book }) {
   const [failed, fail] = useState<string | null>(null);
+  const cover = book.customCover ?? book.cover;
   const manga = book.kind === "manga";
   return (
     <span aria-hidden="true" className="reading-cover">
-      {book.cover && book.cover !== failed ? (
+      {cover && cover !== failed ? (
         <img
-          src={book.cover}
+          src={cover}
           alt=""
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => fail(book.cover)}
+          onError={() => fail(cover)}
         />
       ) : (
         <span className="reading-jacket">
@@ -119,6 +120,7 @@ function ContinueReading({
   open: Actions["open"];
   phase: ShelfLight;
 }) {
+  const cover = book.customCover ?? book.cover;
   const last = book.extra?.lastReadAt;
   const when = last
     ? new Date(last).toLocaleString("zh-CN", {
@@ -139,9 +141,7 @@ function ContinueReading({
     <section className="reading-resume" aria-label="继续阅读" data-phase={phase}>
       {book.kind === "novel" && (
         <>
-          {book.cover && (
-            <img className="study-tone" src={book.cover} alt="" referrerPolicy="no-referrer" />
-          )}
+          {cover && <img className="study-tone" src={cover} alt="" referrerPolicy="no-referrer" />}
           <div className="study-light" aria-hidden="true">
             <span />
             <i />
