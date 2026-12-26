@@ -1,11 +1,11 @@
 "use client";
 import Link from "next/link";
-import { Archive, CalendarDays, ChartColumn, Settings, LogOut, MonitorSmartphone } from "lucide-react";
+import { Archive, CalendarDays, ChartColumn, Settings, LogOut } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Brand } from "./brand";
 import { ThemeToggle } from "./theme-toggle";
 import { request, message } from "@/lib/client";
-import { displayLoginName } from "@/lib/domain/member-login";
+import { Identity } from "@/features/account-panel";
 import { leaveGuest } from "@/lib/guest-mode";
 
 const pages = [
@@ -45,8 +45,8 @@ export function WorkspaceNav({
     </nav>
   );
 }
-export function WorkspaceHeader({email, guest, onError}: {
-  email: string; guest: boolean; onError: (error: string) => void;
+export function WorkspaceHeader({email, guest, onError, unconfirmed}: {
+  email: string; guest: boolean; onError: (error: string) => void; unconfirmed?:boolean;
 }) {
   const [busy, setBusy] = useState(false);
   async function logout() {
@@ -65,8 +65,7 @@ export function WorkspaceHeader({email, guest, onError}: {
         <div className="head-inner">
           <Brand />
           <div className="header-tools">
-            {guest ? <span className="guest-identity"><MonitorSmartphone size={15} />本机片单</span>
-              : <span className="account">{displayLoginName(email)}</span>}
+            <Identity guest={guest} email={email} unconfirmed={unconfirmed} />
             <ThemeToggle />
             <button className="icon-btn" disabled={busy} onClick={logout}
               title={guest ? "切换到云端账号" : "退出登录"} aria-label={guest ? "切换到云端账号" : "退出登录"}>

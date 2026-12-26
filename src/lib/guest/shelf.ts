@@ -1,5 +1,7 @@
 import { operationId } from "../domain/operation-id.ts";
+import { historyResult, watchRange } from "../domain/history.ts";
 import {
+  shanghaiDay,
   cleanManual,
   integer,
   manualLocks,
@@ -141,6 +143,58 @@ export function remove(state: GuestState, row: LocalEntry, expected: unknown) {
   state.revision++;
   return { id: row.id };
 }
+export function saveHistory(state: GuestState, row: LocalEntry, input: Record<string, unknown>) {
+  const now = new Date(),
+    today = shanghaiDay(now);
+  const p = watchRange(input, today);
+  verifyVersion(row.version, p.version);
+  const events = state.tables.watch_events.filter((e) => e.entry_id === row.id);
+  const at = (p.day === today ? now : new Date(p.day + "T12:00:00+08:00")).toISOString();
+  let affected = 0;
+  if (p.mode === "correct") {
+    const event = events.find((e) => e.id === p.eventId && e.episode_number === p.first);
+    if (!event) throw new AppError(409, "记录已变化，请刷新重试");
+    if (shanghaiDay(new Date(event.watched_at)) !== p.day) {
+      const wasLatest = row.last_watched_at === event.watched_at;
+      event.watched_at = at;
+      if (wasLatest)
+        row.last_watched_at = events.reduce(
+          (a, e) => (Date.parse(a) > Date.parse(e.watched_at) ? a : e.watched_at),
+          at,
+        );
+      affected++;
+    }
+  } else {
+    if (p.mode === "advance") {
+      if (
+        p.first !== row.watched_episodes + 1 ||
+        (row.total_episodes !== null && p.last > row.total_episodes)
+      )
+        throw new AppError(422, "请从下一集开始，不能超过总集数");
+      row.watched_episodes = p.last;
+      if (row.watch_status === "planned") row.watch_status = "watching";
+    } else if (p.last > row.watched_episodes) throw new AppError(422, "只能补录已经看过的集数");
+    const existing = new Set(events.map((e) => e.episode_number));
+    for (let n = p.first; n <= p.last; n++) {
+      if (p.mode === "history" && existing.has(n)) continue;
+      state.tables.watch_events.push({
+        id: operationId(),
+        entry_id: row.id,
+        episode_number: n,
+        watched_at: at,
+      });
+      affected++;
+    }
+  }
+  if (affected) {
+    if (!row.last_watched_at || Date.parse(row.last_watched_at) < Date.parse(at))
+      row.last_watched_at = at;
+    changed(row);
+    state.revision++;
+  }
+  return historyResult(viewEntry(row), p.mode, affected, row.version);
+}
+
 export function progress(
   state: GuestState,
   row: LocalEntry,

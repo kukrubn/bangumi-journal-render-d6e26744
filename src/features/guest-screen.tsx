@@ -11,6 +11,7 @@ import { Library } from "./library";
 import { Dashboard } from "./dashboard";
 import { BackupPanel } from "./backup-panel";
 import { InstallApp } from "./pwa-install";
+import { ProfilePanel } from "./account-panel";
 
 export function GuestLaunchPreference() {
   useEffect(() => {
@@ -66,6 +67,7 @@ export function GuestSettings() {
       <h1>设置与数据</h1>
       <section className="account-settings">
         <h2>本机片单</h2>
+        <ProfilePanel />
         <p>片单仅保存在当前浏览器或 App。清除网站数据或卸载前，请先导出 JSON 备份。</p>
         <button type="button" className="btn neutral guest-switch" onClick={leaveGuest}>切换到云端账号</button>
       </section>

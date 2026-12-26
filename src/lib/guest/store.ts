@@ -13,6 +13,7 @@ export type Receipt = {
   time: number;
 };
 export type GuestState = {
+  profile?: import("../domain/profile.ts").Profile;
   tables: LocalTables;
   receipts: Record<string, Receipt>;
   revision: number;

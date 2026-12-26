@@ -30,6 +30,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="bangumi-journal.onrender.com"
                     android:path="/join" />
+                <data android:scheme="https" android:host="bangumi-journal.onrender.com"
+                    android:path="/reset" />
             </intent-filter>
         </activity>
     </application>

@@ -34,6 +34,7 @@ const tabs = {
 export function JournalDialog({
   initialTab = "note",
   initialNoteId,
+  initialEpisode,
   entry,
   index,
   today,
@@ -44,6 +45,7 @@ export function JournalDialog({
 }: {
   initialTab?: Tab;
   initialNoteId?: string;
+  initialEpisode?: number;
   entry: Entry;
   index: JournalIndex;
   today: string;
@@ -146,7 +148,7 @@ export function JournalDialog({
   }
   return (
     <Modal title={title(entry)} description="追番手记" wide busy={busy} onClose={onClose}
-      initialFocusId={initialNoteId ? "journal-note-" + initialNoteId : undefined}>
+      initialFocusId={initialNoteId ? "journal-note-" + initialNoteId : initialEpisode ? "episode-review" : undefined}>
       <div className="modal-body journal-body">
         <div className="schedule-summary">
           <div>
@@ -238,6 +240,7 @@ export function JournalDialog({
                 <label>
                   碎片笔记
                   <textarea
+                    id="episode-review"
                     name="body"
                     rows={2}
                     defaultValue={note?.body ?? ""}
@@ -253,7 +256,7 @@ export function JournalDialog({
                       step="1"
                       name="episode"
                       placeholder="如 6"
-                      defaultValue={note?.episode_number ?? ""}
+                      defaultValue={note?.episode_number ?? (formKey === 0 ? initialEpisode : undefined) ?? ""}
                     />
                   </label>
                   <label>

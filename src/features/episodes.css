@@ -1,0 +1,139 @@
+.poster .open-episodes {
+  position: absolute;
+  inset: 0;
+}
+.poster .open-episodes:focus-visible {
+  outline-offset: -4px;
+}
+.poster .status-label {
+  pointer-events: none;
+}
+button.progress-info {
+  text-align: left;
+  min-height: 44px;
+  align-content: center;
+  min-width: 0;
+}
+button.progress-info:hover b {
+  text-decoration: underline;
+}
+.episode-sheet,
+.episode-summary,
+.episode-actions,
+.episode-head {
+  display: flex;
+  gap: 0.6rem;
+}
+.episode-sheet {
+  flex-direction: column;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+.episode-summary {
+  gap: 1rem;
+  align-items: center;
+}
+.episode-summary .mini-cover {
+  width: 5rem;
+  height: 7rem;
+  border-radius: 0.7rem;
+  overflow: hidden;
+}
+.episode-summary progress {
+  display: block;
+  margin: 0.6rem 0;
+  max-width: 100%;
+}
+.episode-actions {
+  flex-wrap: wrap;
+}
+.episode-actions .btn {
+  flex: auto;
+}
+.episode-sheet li {
+  border-top: 1px solid var(--line);
+  padding: 0.75rem 0;
+}
+.episode-head {
+  align-items: center;
+  justify-content: space-between;
+}
+.episode-head svg {
+  display: inline;
+  color: var(--brand);
+}
+.episode-head .text-button {
+  flex: none;
+  min-height: 40px;
+}
+.episode-sheet p,
+.episode-record p:not(.error) {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.episode-date,
+.episode-note {
+  color: var(--brand);
+  min-height: 40px;
+  display: block;
+  text-align: left;
+  font-size: 0.87rem;
+}
+.episode-note {
+  margin-top: 0.4rem;
+  background: var(--tint);
+  border-radius: 0.6rem;
+  padding: 0.65rem 0.8rem;
+  width: 100%;
+  white-space: pre-wrap;
+}
+.episode-record .tabs button[aria-pressed="true"] {
+  background: var(--brand);
+  color: var(--surface);
+}
+.episode-record .tabs button:disabled {
+  opacity: 0.45;
+}
+.episode-record input,
+.episode-record label,
+.episode-record .form-pair,
+.episode-record .tabs {
+  min-width: 0;
+  width: 100%;
+}
+.episode-record .form-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.episode-record input[readonly] {
+  color: var(--muted);
+  background: var(--tint);
+}
+.month-record {
+  display: flex;
+  gap: 0.4rem;
+  padding: 0.7rem 0;
+}
+.month-record select {
+  min-width: 0;
+  flex: 1;
+}
+.month-record button {
+  flex: none;
+}
+.toast:has(.quick-review) {
+  width: max-content;
+}
+@media (max-width: 540px) {
+  .toast:has(.quick-review) {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0;
+  }
+  .toast:has(.quick-review) > span {
+    width: 100%;
+    text-align: center;
+  }
+  .toast:has(.quick-review) > svg {
+    display: none;
+  }
+}

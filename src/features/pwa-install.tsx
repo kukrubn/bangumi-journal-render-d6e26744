@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Download } from "lucide-react";
+import { AndroidUpdates, AndroidVersion } from "./android-update";
 
 interface InstallPrompt extends Event {
   prompt(): Promise<void>;
@@ -85,7 +86,7 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     <InstallContext.Provider
       value={{ installed, androidBrowser, hint, start: prompt ? start : undefined }}
     >
-      {children}
+      <AndroidUpdates>{children}</AndroidUpdates>
     </InstallContext.Provider>
   );
 }
@@ -95,6 +96,7 @@ export function InstallApp() {
   return (
     <section className="install-panel" aria-label="应用安装">
       <h2>{installed ? "应用已安装" : "安装到设备"}</h2>
+      <AndroidVersion />
       {!installed && <p>{hint}</p>}
       {!installed && (androidBrowser || start) && (
         <div className="actions">

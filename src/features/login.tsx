@@ -79,6 +79,7 @@ export function Login({
           {busy && <LoaderCircle className="spin" size={16} />}登录
         </button>
       </form>
+      <a href="/reset" className="text-button">忘记密码？</a>
       <a className="btn neutral guest-entry" href="/guest">
         <MonitorSmartphone size={17} /> 免登录，使用本机片单
       </a>

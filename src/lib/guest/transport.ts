@@ -2,6 +2,7 @@ import { parseSubjectId, type SourceSubject } from "../domain/bangumi.ts";
 import { AppError, integer, optionalText, record, uuid } from "../domain/library.ts";
 import { minutesPerEpisode, summarize } from "../domain/dashboard.ts";
 import { rankDurations } from "../domain/duration.ts";
+import { cleanProfile, defaultProfile } from "../domain/profile.ts";
 import { scheduleFresh } from "../domain/schedule.ts";
 import type { collectEpisodes } from "../domain/schedule.ts";
 import { restore } from "./backup.ts";
@@ -14,6 +15,7 @@ import {
   indexEpisodes,
   manual,
   progress,
+  saveHistory,
   readShelf,
   remove,
   stamps,
@@ -76,6 +78,15 @@ export async function guestRequest(
 ): Promise<unknown> {
   signal?.throwIfAborted();
   const p = data === undefined ? {} : record(data);
+  if (path === "/api/account" && (method === "GET" || method === "PATCH")) {
+    return withGuest(method === "PATCH", state => {
+      if (method === "PATCH") {
+        state.profile = cleanProfile(p);
+        state.revision++;
+      }
+      return {supported:true, profile:state.profile ?? defaultProfile};
+    });
+  }
   if (path === "/api/bangumi/search" && method === "POST") {
     const q = optionalText(p.keyword);
     if (!q || q.length > 160) throw new AppError(422, "搜索词须为 1–160 个字符");
@@ -97,7 +108,7 @@ export async function guestRequest(
   if (path === "/api/backup" && method === "POST")
     return withGuest(p.action === "apply", (state) => restore(state, p));
   const entryRoute =
-    /^\/api\/library\/([a-f\d-]+)(?:\/(journal|progress|schedule|metadata))?$/.exec(path);
+    /^\/api\/library\/([a-f\d-]+)(?:\/(journal|progress|history|schedule|metadata))?$/.exec(path);
   if (!entryRoute) throw new AppError(403, "此功能需要登录云端账号");
   const id = uuid(entryRoute[1]);
   const action = entryRoute[2];
@@ -128,6 +139,7 @@ export async function guestRequest(
     if (!action && method === "PATCH") return edit(state, row, p);
     if (!action && method === "DELETE") return remove(state, row, p.version);
     if (action === "journal") return journal(state, id, method, p);
+    if (action === "history" && method === "POST") return saveHistory(state, row, p);
     if (action === "progress" && ["POST", "DELETE"].includes(method))
       return progress(state, row, p.requestId, method === "DELETE");
     throw new AppError(405, "本机片单不支持此操作");
