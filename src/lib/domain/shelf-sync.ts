@@ -1,5 +1,5 @@
-import { parseBook, type BookAction } from "./reading.ts";
-import { updateReading } from "./organizer.ts";
+import { parseBook, parseNoteChange, type Book, type BookAction } from "./reading.ts";
+import { emptyOrganizer, updateReading } from "./organizer.ts";
 import {
   AppError,
   integer,
@@ -32,6 +32,7 @@ export type Patch = Partial<
 > & {
   entries?: Entry[];
   removed?: string[];
+  books?: Record<string, Book | null>;
   events?: Record<string, WatchEvent[]>;
 };
 export type Delta =
@@ -104,7 +105,9 @@ export function cleanAction(input: unknown, now = Date.now()): Action {
             book.updatedAt !== envelope.at))
       )
         throw new AppError(422, "书籍版本不正确");
-      return { ...envelope, kind: p.kind, book, expected };
+      const noteChange = p.noteChange === undefined ? undefined : parseNoteChange(p.noteChange);
+      if (noteChange && !expected) throw new AppError(422, "笔记缺少原书版本");
+      return { ...envelope, kind: p.kind, book, expected, ...(noteChange ? { noteChange } : {}) };
     }
     case "progress":
       return { ...envelope, kind: p.kind, version: version(p.version) };
@@ -205,7 +208,24 @@ export function mergeShelf(base: Shelf | null, delta: Delta): Shelf {
       if (!removed.has(id)) index.watch_events.push(...rows);
   }
   if (p.tags) index.tags = p.tags;
-  const organizer = delta.organizer === undefined ? base.organizer : delta.organizer;
+  let organizer = delta.organizer === undefined ? base.organizer : delta.organizer;
+  // Settings and books travel independently. Preserve books across a preferences-only delta.
+  if (
+    p.books ||
+    (delta.organizer !== undefined && !delta.organizer?.books && base.organizer?.books)
+  ) {
+    const books = new Map((organizer?.books ?? base.organizer?.books ?? []).map((b) => [b.id, b]));
+    for (const [id, b] of Object.entries(p.books ?? {})) {
+      if (b) books.set(id, b);
+      else books.delete(id);
+    }
+    organizer = {
+      ...(organizer ?? emptyOrganizer()),
+      books: [...books.values()].sort(
+        (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id),
+      ),
+    };
+  }
   return { cursor, entries, index, minutes, settingsVersion, organizer };
 }
 
@@ -333,18 +353,20 @@ export function predict(shelf: Shelf, a: Action) {
   };
 }
 
+export function actionGroup(a: Action) {
+  if (a.kind === "note") return "n:" + a.noteId;
+  if (a.kind !== "reading") return "e:" + a.entryId;
+  const patch = a.noteChange;
+  return "b:" + a.entryId + (patch ? ":note:" + (patch.after ?? patch.before)!.id : "");
+}
+
 // The canonical cache never contains provisional data. Rebuild just the overlay
 // when a reply, a conflict or another tab changes the queue.
 export function projectShelf(base: Shelf, pending: Pending[]) {
   let result = base;
   const blocked = new Set<string>();
   for (const { action: a, failure } of pending) {
-    const key =
-      a.kind === "reading"
-        ? "b:" + a.entryId
-        : a.kind === "note"
-          ? "n:" + a.noteId
-          : "e:" + a.entryId;
+    const key = actionGroup(a);
     if (failure) blocked.add(key);
     if (blocked.has(key)) continue;
     try {

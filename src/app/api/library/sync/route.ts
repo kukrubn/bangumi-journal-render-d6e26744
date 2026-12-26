@@ -28,7 +28,7 @@ function sync(req: Request) {
     if (action?.kind === "reading") await saveReading(actor, action);
     const siteAccount = usesJournalAccounts(actor);
     const database = siteAccount ? developerConfig()?.database : null;
-    const [{ data, error }, details] = await Promise.all([
+    const [result, details] = await Promise.all([
       action && action.kind !== "reading"
         ? db.rpc("apply_shelf_action", { p_action: action as Json, p_since: cursor })
         : db.rpc("read_shelf_changes", { p_since: cursor }),
@@ -36,6 +36,17 @@ function sync(req: Request) {
         ? profile(database, actor.uid)
         : undefined,
     ]);
+    let { data, error } = result;
+    // Older PWA bundles cannot merge per-title changes.
+    const reply = data as Delta | null;
+    if (
+      !error &&
+      params.get("reading") !== "2" &&
+      reply?.kind === "delta" &&
+      (reply.patch.books || reply.organizer !== undefined)
+    ) {
+      ({ data, error } = await db.rpc("read_shelf_changes", { p_since: null }));
+    }
     if (error?.code === "PJ409" && action?.kind === "undo")
       throw new AppError(409, "撤销已过期或观看进度已变化");
     if (error) databaseError(error);

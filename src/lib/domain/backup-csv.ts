@@ -1,3 +1,4 @@
+import { volumeKinds, volumeStates, cadenceLabels } from "./reading-extra.ts";
 import { formatLabels, readingLabels } from "./reading-stats.ts";
 import { parseOrganizer } from "./organizer.ts";
 import { strToU8, zipSync } from "fflate";
@@ -105,6 +106,13 @@ export function fullCsvZip(tables: Tables) {
           "短评",
           "链接",
           "关联动画ID",
+          "更新周期",
+          "基准日",
+          "每次更新量",
+          "养书目标",
+          "目标单位",
+          "估计每章字数",
+          "上次阅读时间",
         ],
         books.map((b) => [
           b.id,
@@ -127,7 +135,48 @@ export function fullCsvZip(tables: Tables) {
           b.review,
           b.url,
           b.animeId,
+          b.extra ? cadenceLabels[b.extra.cadence] : null,
+          b.extra?.anchor,
+          b.extra?.intervalSize,
+          b.extra?.goal,
+          b.extra?.goal ? (b.extra.goalUnit === "words" ? "字" : "章/话") : null,
+          b.extra?.wordsPerChapter,
+          b.extra?.lastReadAt,
         ]),
+      ),
+    );
+    files["reading-volumes.csv"] = strToU8(
+      csv(
+        [
+          "书籍ID",
+          "分卷ID",
+          "卷名",
+          "类型",
+          "状态",
+          "已拥有",
+          "已读页数",
+          "总页数",
+          "阅读日",
+          "评分",
+          "感想",
+          "封面",
+        ],
+        books.flatMap((b) =>
+          (b.extra?.volumes ?? []).map((v) => [
+            b.id,
+            v.id,
+            v.label,
+            volumeKinds[v.kind],
+            volumeStates[v.status],
+            v.owned ? "是" : "否",
+            v.page,
+            v.pages,
+            v.date,
+            v.rating,
+            v.review,
+            v.cover,
+          ]),
+        ),
       ),
     );
     files["reading-notes.csv"] = strToU8(

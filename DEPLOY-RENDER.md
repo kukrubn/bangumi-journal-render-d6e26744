@@ -17,6 +17,16 @@
 3. 在 Render 的 Environment 设置生产值。沿用本机的 `JOURNAL_DEV_EMAIL`、`JOURNAL_DEV_OWNER`、`JOURNAL_DEV_PASSWORD_HASH` 和 `BANGUMI_USER_AGENT`；`JOURNAL_DATABASE_URL` 使用第 1 步的受限运行角色。Blueprint 自动生成独立的 `JOURNAL_DEV_JWT_SECRET`。CLI 部署也可以将这六项放进仅运行时读取的 `journal.env` Secret File。管理员连接仅供迁移。生产账号配置随环境注入，源码和 Git 历史仅包含变量名称。[Render 密钥配置](https://render.com/docs/configure-environment-variables)
 4. 服务达到 **Live** 后，从 Dashboard 复制实际的 `https://…onrender.com` 域名。免费 Web Service 无访问 15 分钟后休眠，再次打开约需一分钟唤醒。片单保存在 Neon，服务重启后仍可读取。[Render 免费服务](https://render.com/docs/free) · [Neon 免费计划](https://neon.com/docs/introduction/plans)
 
+## 升级到 v1.5.0
+
+从 v1.4.0 升级需要一份[书架迁移](./supabase/migrations/20261227001300_reading_studio.sql)。迁移按原账号和书目 ID 将旧书架拆分成书目、分卷、笔记和每日阅读记录，并保留系列和提醒。免登录书架仍留在原设备。
+
+1. 在所有设备联网同步，处理待上传记录和冲突，导出 JSON。记录片单和书架数量，选几本有笔记的书记录进度，另做可恢复的数据库备份。先备好新版构建，再安排短暂的维护窗口，暂停旧客户端写入和备份恢复。
+2. 从待发布分支的可信终端使用原有的 `JOURNAL_DB_ADMIN_URL`、`JOURNAL_DATABASE_URL` 和 `JOURNAL_DEV_OWNER`，执行 `node scripts/cloud-db.mjs`。已有库不要加 `--initialize`。从完整 v1.4 库升级应应用一份迁移，重跑应为零份。如有错误请先排查，暂停发布。
+3. 迁移成功后立即部署对应版本。旧服务读写书架的方式已改变，请勿在迁移后的数据库上继续运行旧服务。在「设置与数据 → 关于应用」核对 v1.5.0，联网重新打开手机和电脑上的应用，核对片单、书架、阅读进度、笔记与统计。确认完成后再恢复日常写入。
+4. 用测试账号在两台设备给同一本书添加不同笔记，确认离线端重连后两条笔记都在。再试分卷、追更、养书以及计时保存，核对第二账号不可见。用新版导出的 JSON 预览恢复，检查完整 CSV 包中的分卷表。
+5. 若必须回退，先暂停写入并单独保留升级后的数据，再配套恢复升级前数据库备份和旧构建。仅退回旧代码无法恢复旧版书架结构。恢复备份会丢失备份之后的写入，操作前需核对并保留增量记录。
+
 ## 升级到 v1.3.0
 
 从 v1.2.1 升级只增加 [20261226001200_series_reminders.sql](./supabase/migrations/20261226001200_series_reminders.sql)。迁移为 `user_settings` 增加可空的 `organizer` 列，沿用现有账号行级权限、版本和备份策略。首次读取包含该列，后续仅在设置变化时同步。无需新增环境变量、计划任务或安卓安装包。

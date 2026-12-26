@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useContext, useState, useSyncExternalStore, type MouseEvent } from "react";
 import type { ShelfEngine } from "@/lib/offline/engine";
+import { actionGroup } from "@/lib/domain/shelf-sync";
 import { message } from "@/lib/client";
 import { title } from "@/lib/domain/library";
 
@@ -51,13 +52,7 @@ export function SyncNotice() {
     const reading = a.kind === "reading";
     const notes = a.kind === "note";
     const group = state.pending.filter(
-      (p) =>
-        p.failure &&
-        (notes
-          ? p.action.kind === "note" && p.action.noteId === a.noteId
-          : p.action.kind !== "note" &&
-            (p.action.kind === "reading") === reading &&
-            p.action.entryId === a.entryId),
+      (p) => p.failure && actionGroup(p.action) === actionGroup(a),
     );
     const last = group[group.length - 1].action;
     const dismiss = async () => {

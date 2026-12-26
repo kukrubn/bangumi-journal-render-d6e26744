@@ -19,8 +19,13 @@ import {
   Star,
   Tv,
   X,
+  BookCopy,
+  CalendarDays,
+  LayoutGrid,
+  Sprout,
 } from "lucide-react";
-import { title, type Entry } from "@/lib/domain/library";
+import { title, shanghaiDay, type Entry } from "@/lib/domain/library";
+import { atmosphere, roomLights } from "@/lib/domain/room-signals";
 import { newBook, type Book, type ReadingKind } from "@/lib/domain/reading";
 import { BookCatalog } from "./book-catalog";
 import {
@@ -37,9 +42,20 @@ import {
   unitOf,
 } from "./reading-editor";
 import { WindowedGrid } from "./windowed-grid";
+import {
+  readingPlan,
+  trackReleases,
+  unreadChapters,
+  type ReadingVolume,
+} from "@/lib/domain/reading-extra";
+import { PendingTimer, forgetTimer } from "./reading-timer";
+import { ReadingCenter, PlanEditor, planTitle } from "./reading-center";
+import { Bookcase, VolumeEditor, type VolumePanel } from "./reading-volumes";
 import "./reading-shelf.css";
+import "./reading-extras.css";
 
 type ShelfProps = {
+  ownerId: string;
   kind: ReadingKind;
   books: Book[];
   anime: Entry[];
@@ -48,20 +64,16 @@ type ShelfProps = {
   busy: boolean;
   disabled: boolean;
 };
-type PanelType = "edit" | "progress" | "notes" | "create" | "finish";
-type Panel = { type: "catalog" } | { type: PanelType; book: Book };
+type PanelType = "edit" | "progress" | "notes" | "create" | "finish" | "plan";
+type Panel = VolumePanel | { type: "catalog" } | { type: PanelType; book: Book };
 type Actions = {
+  today: string;
+  volumes: (book: Book, edit?: ReadingVolume) => void;
   locked: boolean;
   open: (type: PanelType, book: Book) => void;
   step: (book: Book, unit: "chapter" | "volume") => void;
 };
-const readingCount = (book: Book) => {
-  const latest =
-    book.publication === "finished"
-      ? (book.totalChapters ?? book.latestChapter)
-      : book.latestChapter;
-  return latest === null ? null : Math.max(0, Math.round((latest - book.chapter) * 100) / 100);
-};
+const readingCount = unreadChapters;
 const unitsLeft = (book: Book) => {
   const count = readingCount(book);
   return count === null
@@ -97,20 +109,80 @@ function ReadingCover({ book }: { book: Book }) {
   );
 }
 
-function ContinueReading({ book, open }: { book: Book; open: Actions["open"] }) {
+type ShelfLight = ReturnType<typeof atmosphere>["light"];
+function ContinueReading({
+  book,
+  open,
+  phase,
+}: {
+  book: Book;
+  open: Actions["open"];
+  phase: ShelfLight;
+}) {
+  const last = book.extra?.lastReadAt;
+  const when = last
+    ? new Date(last).toLocaleString("zh-CN", {
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: "Asia/Shanghai",
+      })
+    : book.events.at(-1)?.day;
+  const unit = unitOf(book);
+  const extra = book.extra?.volumes.find((v) => v.status === "reading" && v.page > 0);
+  const plan = readingPlan(book);
+  const total = book.totalChapters ?? book.totalVolumes;
+  const value = book.totalChapters ? book.chapter : book.volume;
   return (
-    <section className="reading-resume" aria-label="继续阅读">
+    <section className="reading-resume" aria-label="继续阅读" data-phase={phase}>
+      {book.kind === "novel" && (
+        <>
+          {book.cover && (
+            <img className="study-tone" src={book.cover} alt="" referrerPolicy="no-referrer" />
+          )}
+          <div className="study-light" aria-hidden="true">
+            <span />
+            <i />
+            <b />
+          </div>
+        </>
+      )}
       <ReadingCover book={book} />
       <div className="reading-last">
         <small>
           <Bookmark size={14} fill="currentColor" />
-          接着读
+          {book.kind === "novel"
+            ? phase === "night"
+              ? "夜读时光"
+              : phase === "evening"
+                ? "黄昏书房"
+                : "今日阅读"
+            : "接着读"}
         </small>
         <h3>{book.title}</h3>
+        {book.author && <p className="study-author">{book.author}</p>}
         <p>
           {locationOf(book) || "从头开始"}
-          {unitsLeft(book) && " · " + unitsLeft(book)}
+          {!plan.quiet && unitsLeft(book) && " · " + unitsLeft(book)}
         </p>
+        {extra && (
+          <p>
+            {extra.label} · 第 {extra.page} 页
+          </p>
+        )}
+        {total !== null && (
+          <div className="study-progress">
+            <progress
+              aria-label={"当前阅读进度（" + (book.totalChapters ? unit : "卷") + "）"}
+              value={value}
+              max={total}
+            />
+            {Math.floor((value * 100) / total)}%
+          </div>
+        )}
+        {when && <p className="study-history">上次阅读 · {when}</p>}
       </div>
       <div className="reading-session">
         {book.url ? (
@@ -132,7 +204,8 @@ function ContinueReading({ book, open }: { book: Book; open: Actions["open"] }) 
 function ReadingCard({ book, linked, actions }: { book: Book; linked?: Entry; actions: Actions }) {
   const { open, locked, step } = actions;
   const unit = unitOf(book);
-  const remain = readingCount(book);
+  const plan = readingPlan(book, actions.today);
+  const remain = plan.quiet ? null : plan.unread;
   const atChapters = book.chapter >= (book.totalChapters ?? 10000000);
   const atVolumes = book.volume >= (book.totalVolumes ?? 10000000);
   const progress = book.totalChapters
@@ -184,6 +257,20 @@ function ReadingCard({ book, linked, actions }: { book: Book; linked?: Entry; ac
           )}
         </div>
       </div>
+      <div className="serial-card-actions">
+        <button
+          aria-label={"追更设置 " + book.title}
+          onClick={() => open("plan", book)}
+          data-active={plan.notify}
+        >
+          {plan.goal ? <Sprout size={15} /> : <CalendarDays size={15} />}
+          {planTitle(book, plan)}
+        </button>
+        <button aria-label={"分卷 " + book.title} onClick={() => actions.volumes(book)}>
+          <BookCopy size={15} />
+          分卷与番外{book.extra?.volumes.length ? " · " + book.extra.volumes.length : ""}
+        </button>
+      </div>
       {linked && (
         <div className="reading-linked">
           <Tv size={14} />
@@ -215,6 +302,9 @@ function ReadingCard({ book, linked, actions }: { book: Book; linked?: Entry; ac
           max={progress[1]}
         />
       )}
+      {book.kind === "manga" && !Number.isInteger(book.chapter) && !atChapters && (
+        <small className="hint">下一话回到正篇。每日阅读按正篇整数计数。</small>
+      )}
       <div className="reading-card-bar">
         <button
           aria-label={"笔记 " + book.title}
@@ -235,6 +325,7 @@ function ReadingCard({ book, linked, actions }: { book: Book; linked?: Entry; ac
             +1卷
           </button>
           <button
+            title={book.kind === "manga" ? "下一话跳到下个正篇整数，番外单独计数" : undefined}
             className="btn small primary"
             aria-label={book.title + " +1" + unit}
             disabled={locked || atChapters}
@@ -259,6 +350,8 @@ function ReadingCollection({
   anime: Entry[];
   actions: Actions;
 }) {
+  const [view, setView] = useState<"cards" | "center" | "spines">("cards");
+  const alerts = books.filter((b) => readingPlan(b, actions.today).notify).length;
   const [status, setStatus] = useState("");
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("recent");
@@ -293,9 +386,11 @@ function ReadingCollection({
         if (sort === "added") return b.createdAt.localeCompare(a.createdAt);
         if (sort === "rating") return (b.rating ?? 0) - (a.rating ?? 0);
         if (sort === "unread") return (readingCount(b) ?? -1) - (readingCount(a) ?? -1);
+        // Avoid moving a row out from under a collector marking several volumes.
+        if (view === "spines") return b.createdAt.localeCompare(a.createdAt);
         return b.updatedAt.localeCompare(a.updatedAt);
       });
-  }, [books, status, format, publication, tagFilter, sort, query]);
+  }, [books, status, format, publication, tagFilter, sort, query, view]);
   function reset() {
     setFormat("");
     setStatus("");
@@ -305,6 +400,25 @@ function ReadingCollection({
   }
   return (
     <>
+      <nav className="reading-views" aria-label="书架视图">
+        <button aria-pressed={view === "cards"} onClick={() => setView("cards")}>
+          <LayoutGrid size={17} />
+          卡片
+        </button>
+        <button
+          aria-pressed={view === "center"}
+          aria-label={kind === "manga" ? "追更中心" : "养书中心"}
+          onClick={() => setView("center")}
+        >
+          {kind === "manga" ? <CalendarDays size={17} /> : <Sprout size={17} />}
+          {kind === "manga" ? "追更中心" : "养书中心"}
+          {!!alerts && <b>{alerts}</b>}
+        </button>
+        <button aria-pressed={view === "spines"} onClick={() => setView("spines")}>
+          <LibraryBig size={17} />
+          实体书柜
+        </button>
+      </nav>
       <div className="reading-status" role="group" aria-label="阅读状态">
         {Object.entries({ "": "全部", ...statuses }).map(([v, n]) => (
           <button key={v} aria-pressed={status === v} onClick={() => setStatus(v)}>
@@ -325,7 +439,7 @@ function ReadingCollection({
           />
         </div>
         <select aria-label="书架排序" value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="recent">最近更新</option>
+          <option value="recent">{view === "spines" ? "固定书柜顺序" : "最近更新"}</option>
           <option value="added">最近收藏</option>
           <option value="rating">评分优先</option>
           <option value="unread">积攒最多</option>
@@ -376,18 +490,24 @@ function ReadingCollection({
         </div>
       )}
       {list.length ? (
-        <div className="reading-grid">
-          <WindowedGrid count={list.length}>
-            {(i) => (
-              <ReadingCard
-                key={list[i].id}
-                book={list[i]}
-                linked={linked.get(list[i].animeId ?? "")}
-                actions={actions}
-              />
-            )}
-          </WindowedGrid>
-        </div>
+        view === "center" ? (
+          <ReadingCenter books={list} kind={kind} today={actions.today} open={actions.open} />
+        ) : view === "spines" ? (
+          <Bookcase books={list} open={actions.volumes} />
+        ) : (
+          <div className="reading-grid">
+            <WindowedGrid count={list.length}>
+              {(i) => (
+                <ReadingCard
+                  key={list[i].id}
+                  book={list[i]}
+                  linked={linked.get(list[i].animeId ?? "")}
+                  actions={actions}
+                />
+              )}
+            </WindowedGrid>
+          </div>
+        )
       ) : (
         <div className="empty">
           <Search size={24} />
@@ -412,7 +532,43 @@ function reachedEnd(before: Book | undefined, next: Book) {
   );
 }
 
-export function ReadingShelf({ kind, books, anime, save, remove, busy, disabled }: ShelfProps) {
+export function ReadingShelf({
+  ownerId,
+  kind,
+  books,
+  anime,
+  save,
+  remove,
+  busy,
+  disabled,
+}: ShelfProps) {
+  const [today, setToday] = useState(() => shanghaiDay());
+  const [phase, setPhase] = useState<ShelfLight>("day");
+  const [animate, setAnimate] = useState(false);
+  useEffect(() => {
+    const update = () => {
+      const now = new Date();
+      setToday(shanghaiDay(now));
+      let light: keyof typeof roomLights = "auto";
+      try {
+        const pref = localStorage.getItem("journal-room-light");
+        if (pref && Object.hasOwn(roomLights, pref)) light = pref as keyof typeof roomLights;
+        setAnimate(localStorage.getItem("journal-motion") !== "off");
+      } catch {
+        setAnimate(false);
+      }
+      setPhase(atmosphere(now, light, "auto").light);
+    };
+    update();
+    const interval = setInterval(update, 60000);
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("storage", update);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("storage", update);
+    };
+  }, []);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -423,7 +579,11 @@ export function ReadingShelf({ kind, books, anime, save, remove, busy, disabled 
     () =>
       books
         .filter((b) => b.status === "reading")
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0],
+        .sort((a, b) =>
+          (b.extra?.lastReadAt ?? b.events.at(-1)?.day ?? b.createdAt).localeCompare(
+            a.extra?.lastReadAt ?? a.events.at(-1)?.day ?? a.createdAt,
+          ),
+        )[0],
     [books],
   );
   useEffect(() => {
@@ -454,10 +614,11 @@ export function ReadingShelf({ kind, books, anime, save, remove, busy, disabled 
       working.current = false;
     }
   }
-  async function commit(book: Book, logProgress = false) {
+  async function commit(book: Book, logProgress = false, afterSave?: () => void) {
     await run(async () => {
       const original = books.find((b) => b.id === book.id);
-      await save(book, logProgress);
+      await save(trackReleases(original, book), logProgress);
+      afterSave?.();
       if (reachedEnd(original, book)) {
         open("finish", book);
       } else {
@@ -476,7 +637,7 @@ export function ReadingShelf({ kind, books, anime, save, remove, busy, disabled 
   }
   function step(book: Book, unit: "chapter" | "volume") {
     const maximum = unit === "chapter" ? book.totalChapters : book.totalVolumes;
-    const amount = Math.round((book[unit] + 1) * 100) / 100;
+    const amount = Math.floor(book[unit]) + 1;
     const current = Math.min(amount, maximum ?? 10000000);
     if (current <= book[unit]) return;
     void commit(
@@ -487,6 +648,7 @@ export function ReadingShelf({ kind, books, anime, save, remove, busy, disabled 
   function erase(book: Book) {
     void run(async () => {
       await remove(book);
+      forgetTimer(ownerId, book.id);
       close();
       setNotice("已从书架删除");
     });
@@ -513,6 +675,7 @@ export function ReadingShelf({ kind, books, anime, save, remove, busy, disabled 
   return (
     <section
       className={"reading-shelf reading-" + kind}
+      data-animate={animate}
       aria-label={manga ? "漫画书架" : "小说书架"}
     >
       {disabled && !busy && <p className="warn-line">当前书架只读，请检查网络或同步状态。</p>}
@@ -533,11 +696,18 @@ export function ReadingShelf({ kind, books, anime, save, remove, busy, disabled 
             </h2>
             {controls}
           </header>
-          {recent && <ContinueReading book={recent} open={open} />}
+          <PendingTimer ownerId={ownerId} books={books} open={(b) => open("progress", b)} />
+          {recent && <ContinueReading book={recent} open={open} phase={phase} />}
           <ReadingCollection
             key={kind}
             {...{ kind, books, anime }}
-            actions={{ open, locked, step }}
+            actions={{
+              open,
+              locked,
+              step,
+              today,
+              volumes: (book, edit) => change({ type: "volumes", book, edit }),
+            }}
           />
         </>
       ) : (
@@ -580,8 +750,11 @@ export function ReadingShelf({ kind, books, anime, save, remove, busy, disabled 
           erase={() => erase(panel.book)}
         />
       )}
+      {panel?.type === "plan" && <PlanEditor {...common} book={panel.book} />}
+      {panel?.type === "volumes" && <VolumeEditor {...common} panel={panel} />}
       {panel?.type === "progress" && (
         <ReadingProgress
+          ownerId={ownerId}
           {...common}
           book={panel.book}
           anime={anime.find((e) => e.id === panel.book.animeId)}

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import {
   BookOpen,
   BookMarked,
@@ -10,11 +10,27 @@ import {
   Tv,
   Volume2,
   VolumeX,
+  MoonStar,
+  Sun,
+  Sprout,
+  BadgeCheck,
+  Heart,
   Sunset,
 } from "lucide-react";
 import { shanghaiDay, type Entry } from "@/lib/domain/library";
 import type { Book } from "@/lib/domain/reading";
 import type { WatchEvent } from "@/lib/domain/journal";
+import type { Pick as WatchPick } from "@/lib/domain/today";
+import type { ReminderPreferences } from "@/lib/domain/notifications";
+import { readGoal } from "@/lib/domain/reading-timer";
+import {
+  atmosphere,
+  roomLights,
+  roomSeasons,
+  roomSignals,
+  signalText,
+} from "@/lib/domain/room-signals";
+import { RoomCat, RoomScenery } from "./room-art";
 import { useNav } from "./cloud";
 import { ReadingStats } from "./reading-stats";
 import "./media-room.css";
@@ -56,9 +72,15 @@ const motion = () => {
   const m = pref("motion");
   return m && Object.hasOwn(modes, m) ? (m as Motion) : "smart";
 };
+function scenePref<T extends { auto: string }>(key: string, choices: T): keyof T {
+  const value = pref(key);
+  return value && Object.hasOwn(choices, value) ? (value as keyof T) : "auto";
+}
 export function RoomSettings() {
   const [home, setHome] = useState<Section>("room");
   const [mode, setMode] = useState<Motion>("smart");
+  const [light, setLight] = useState<keyof typeof roomLights>("auto");
+  const [season, setSeason] = useState<keyof typeof roomSeasons>("auto");
   const [sound, setSound] = useState(false);
   const [error, setError] = useState(false);
   const save = (key: string, value: string) => setError(!setPref(key, value));
@@ -66,6 +88,8 @@ export function RoomSettings() {
     const refresh = () => {
       setHome(start());
       setMode(motion());
+      setLight(scenePref("room-light", roomLights));
+      setSeason(scenePref("room-season", roomSeasons));
       setSound(pref("foley") === "on");
     };
     refresh();
@@ -108,6 +132,38 @@ export function RoomSettings() {
             ))}
           </select>
         </label>
+        <label>
+          书房光线
+          <select
+            value={light}
+            onChange={(e) => {
+              setLight(e.target.value as keyof typeof roomLights);
+              save("room-light", e.target.value);
+            }}
+          >
+            {Object.entries(roomLights).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          窗外季节
+          <select
+            value={season}
+            onChange={(e) => {
+              setSeason(e.target.value as keyof typeof roomSeasons);
+              save("room-season", e.target.value);
+            }}
+          >
+            {Object.entries(roomSeasons).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
       <label className="room-audio">
         <input
@@ -123,7 +179,7 @@ export function RoomSettings() {
       <p className="hint">
         {error
           ? "当前浏览器未能保存启动设置。"
-          : "仅保存在此设备。可点按跳过动画，系统开启减少动态效果时自动关闭。"}
+          : "仅保存在此设备。点房间里的台灯可临时切换光线，也可以摸摸窗边的猫。系统开启减少动态效果时会跳过动画。"}
       </p>
     </section>
   );
@@ -235,44 +291,124 @@ export function MediaTabs({ media }: { media: Media }) {
     </nav>
   );
 }
+type Light = ReturnType<typeof atmosphere>["light"];
+function useScenery(ownerId: string) {
+  const [now, setNow] = useState(() => new Date());
+  const [scene, setScene] = useState<{
+    light: keyof typeof roomLights;
+    season: keyof typeof roomSeasons;
+    animate: boolean;
+    goal: number;
+  }>({ light: "auto", season: "auto", animate: false, goal: 0 });
+  const [override, setOverride] = useState<Light | null>(null);
+  useEffect(() => {
+    const refresh = () => {
+      setOverride(null);
+      setScene({
+        light: scenePref("room-light", roomLights),
+        season: scenePref("room-season", roomSeasons),
+        animate: motion() !== "off",
+        goal: readGoal(ownerId),
+      });
+    };
+    const goalChanged = () => setScene((s) => ({ ...s, goal: readGoal(ownerId) }));
+    const tick = () => {
+      if (!document.hidden) setNow(new Date());
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (
+        !event.key ||
+        ["journal-room-light", "journal-room-season", "journal-motion"].includes(event.key)
+      )
+        refresh();
+      else goalChanged();
+    };
+    tick();
+    refresh();
+    const timer = setInterval(tick, 60000);
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("journal-reading-timer", goalChanged);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("journal-reading-timer", goalChanged);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [ownerId]);
+  const { light: base, season } = atmosphere(now, scene.light, scene.season);
+  const light = override ?? base;
+  function changeLight() {
+    const next = light === "day" ? "evening" : light === "evening" ? "night" : "day";
+    setOverride(next === base ? null : next);
+  }
+  return { now, light, season, changeLight, animate: scene.animate, goal: scene.goal };
+}
+
+const catSounds = ["呼噜呼噜…", "喵呜～", "再摸一下！"];
 export function Room({
   media,
   entries,
   books,
   events,
   guest,
+  ownerId,
+  board,
+  reminders,
+  today,
 }: {
   media: Media;
   entries: Entry[];
   books: Book[];
   events: WatchEvent[];
   guest: boolean;
+  ownerId: string;
+  board: WatchPick[];
+  reminders: ReminderPreferences;
+  today: string;
 }) {
   const navigate = useNav();
-  const now = shanghaiDay();
-  const today = events.filter((e) => shanghaiDay(new Date(e.watched_at)) === now).length;
-  const read = books.filter((b) => b.events.some((e) => e.day === now)).length;
+  const { now, light, season, changeLight, animate, goal } = useScenery(ownerId);
+  const { anime, manga, novel, minutes, read } = useMemo(
+    () => roomSignals(board, books, reminders, today, now),
+    [board, books, reminders, today, now],
+  );
+  const watched = useMemo(
+    () => events.filter((e) => shanghaiDay(new Date(e.watched_at)) === today).length,
+    [events, today],
+  );
+  const signals = { anime: signalText(anime), manga: signalText(manga), novel: signalText(novel) };
+  const reached = goal > 0 && minutes >= goal;
+  const [tip, setTip] = useState<"cat" | "lamp" | null>(null);
+  const [pets, setPets] = useState(0);
+  const [tap, setTap] = useState(0);
+  useEffect(() => {
+    if (!tip) return;
+    const timer = setTimeout(() => setTip(null), tip === "cat" ? 2600 : 1700);
+    return () => clearTimeout(timer);
+  }, [tip, tap]);
+  const Icon = light === "night" ? MoonStar : light === "day" ? Sun : Sunset;
+  const mood = roomSeasons[season] + " · " + roomLights[light];
   return (
     <div className="interest-room">
       <header>
         <h1>我的兴趣空间</h1>
-        <span>
-          <Sunset size={16} />
-          今日已看 {today} 集 · 读了 {read} 部
+        <span title={mood}>
+          <Icon size={16} />
+          今日已看 {watched} 集 · 读了 {read} 部
         </span>
       </header>
-      <div className="room-scene">
-        <img
-          src="/art/room.webp"
-          alt="夕阳下的书房，电视机、漫画架、翻开的小说、挂历和手账"
-          fetchPriority="high"
-        />
+      <div className="room-scene" data-light={light} data-season={season} data-animate={animate}>
+        <img src="/art/room.webp" alt={mood + "，窗边有只小猫的书房"} fetchPriority="high" />
         <div className="room-light" aria-hidden="true" />
+        <RoomScenery light={light} season={season} />
         <button
           className="room-target room-tv"
           onClick={() => media.select("anime")}
           aria-label="电视机，打开番剧"
+          title={signals.anime}
         >
+          {signals.anime && <i className="room-indicator" aria-hidden="true" />}
           <span>
             <Tv />
             番剧
@@ -282,7 +418,13 @@ export function Room({
           className="room-target room-rack"
           onClick={() => media.select("manga")}
           aria-label="漫画架，打开漫画"
+          title={signals.manga}
         >
+          {signals.manga && (
+            <i className="room-spine" aria-hidden="true">
+              {manga.ready > 0 ? <Sprout /> : "新"}
+            </i>
+          )}
           <span>
             <PanelsTopLeft />
             漫画
@@ -292,7 +434,13 @@ export function Room({
           className="room-target room-book"
           onClick={() => media.select("novel")}
           aria-label="书桌，打开小说"
+          title={signals.novel}
         >
+          {signals.novel && (
+            <i className="room-bookmark" aria-hidden="true">
+              {novel.ready > 0 ? <Sprout /> : "新"}
+            </i>
+          )}
           <span>
             <BookOpen />
             小说
@@ -315,12 +463,80 @@ export function Room({
           href={(guest ? "/guest" : "") + "/dashboard"}
           onClick={(e) => navigate(e, "dashboard")}
         >
+          {reached && <BadgeCheck className="room-stamp" aria-hidden="true" />}
           <span>
             <ChartNoAxesCombined />
             统计
           </span>
         </a>
+        <button
+          type="button"
+          className="room-lamp"
+          aria-label="切换书房光线"
+          title={"切换光线 · " + mood}
+          onClick={() => {
+            changeLight();
+            setTap((n) => n + 1);
+            setTip("lamp");
+          }}
+        />
+        {tip === "cat" && animate && <RoomCat key={pets} />}
+        <button
+          type="button"
+          className="room-cat"
+          aria-label="摸摸小猫"
+          title="摸摸小猫"
+          onClick={() => {
+            setPets((n) => n + 1);
+            setTap((n) => n + 1);
+            setTip("cat");
+          }}
+        />
+        <div aria-live="polite" className="room-reply">
+          {tip && (
+            <p key={tap} className={"room-tip room-tip-" + tip}>
+              {tip === "lamp" ? (
+                <>
+                  <Icon />
+                  {mood}
+                </>
+              ) : (
+                <>
+                  <Heart />
+                  {catSounds[(pets - 1) % catSounds.length]}
+                </>
+              )}
+            </p>
+          )}
+        </div>
       </div>
+      {(goal > 0 || signals.anime || signals.manga || signals.novel) && (
+        <div className="room-progress">
+          {(["anime", "manga", "novel"] as const).map(
+            (key) =>
+              signals[key] && (
+                <button key={key} type="button" onClick={() => media.select(key)}>
+                  {key === "anime" ? <Tv /> : key === "manga" ? <PanelsTopLeft /> : <BookOpen />}
+                  {{ anime: "番剧", manga: "漫画", novel: "小说" }[key]} · {signals[key]}
+                </button>
+              ),
+          )}
+          {goal > 0 && (
+            <div>
+              {reached ? (
+                <>
+                  <BadgeCheck />
+                  今日阅读达标
+                </>
+              ) : (
+                "今日阅读"
+              )}
+              <progress aria-label="今日阅读目标" max={goal} value={Math.min(goal, minutes)} />
+              {minutes} / {goal} 分钟
+            </div>
+          )}
+        </div>
+      )}
       <ReadingStats books={books} events={events} animeCount={entries.length} />
     </div>
   );

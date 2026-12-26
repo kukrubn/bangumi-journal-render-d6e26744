@@ -1,0 +1,647 @@
+/* The illustration sets the scene. Keep the title and controls on opaque paper. */
+.reading-resume {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.reading-resume .reading-cover {
+  transform: rotate(-3deg);
+  border: 1px solid color-mix(in srgb, var(--deep) 12%, transparent);
+}
+.reading-resume .reading-last .study-author {
+  font-style: normal;
+  margin-bottom: 0.24rem;
+}
+.reading-resume .reading-last .study-history {
+  margin-top: 0.35rem;
+  font-size: 0.76rem;
+}
+.study-progress {
+  display: flex;
+  align-items: center;
+  margin-top: 0.32rem;
+  gap: 0.55rem;
+  max-width: 18rem;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.study-progress progress {
+  min-width: 0;
+  width: 100%;
+  height: 0.36rem;
+}
+.reading-novel .reading-resume {
+  --warm: #f4dfac;
+  --cool: var(--tint);
+  padding: 1.25rem 1.5rem;
+  gap: 1.25rem;
+  grid-template-columns: 6rem minmax(0, 1fr) auto;
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--warm) 26%, var(--surface)),
+    var(--surface) 55%,
+    var(--cool)
+  );
+}
+.reading-novel .reading-resume[data-phase="evening"] {
+  --warm: #ffaf67;
+  --cool: color-mix(in srgb, #d3703f 14%, var(--surface));
+}
+.reading-novel .reading-resume[data-phase="night"] {
+  --cool: color-mix(in srgb, #433061 20%, var(--surface));
+  --warm: #f9bc61;
+}
+.reading-novel .reading-resume::before,
+.study-tone,
+.study-light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+.study-tone {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(32px) saturate(1.3);
+  opacity: 0.13;
+}
+.reading-novel .reading-resume::before {
+  content: "";
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 3px,
+    color-mix(in srgb, var(--deep) 2.5%, transparent) 4px
+  );
+}
+.study-light {
+  background: radial-gradient(
+    ellipse 10rem 7rem at 12% 30%,
+    color-mix(in srgb, var(--warm) 73%, transparent),
+    transparent
+  );
+}
+.study-light span {
+  position: absolute;
+  width: 0.88rem;
+  height: 2.4rem;
+  right: 1.5rem;
+  top: 0;
+  background: linear-gradient(
+    90deg,
+    var(--solid),
+    color-mix(in srgb, var(--solid), #ffac52 26%),
+    var(--solid)
+  );
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  animation: mark-study 0.8s cubic-bezier(0.3, 0.78, 0.26, 1) both;
+}
+.study-light i {
+  color: color-mix(in srgb, var(--warm), #f5a53b 60%);
+  position: absolute;
+  top: 52%;
+  left: 64%;
+  width: 3px;
+  height: 3px;
+  border-radius: 100%;
+  background: currentColor;
+  box-shadow:
+    1rem 1rem 2px,
+    2rem -1.4rem 1px,
+    -2rem -2.5rem 3px,
+    -4.5rem 0.28rem 1px,
+    5rem 4rem 3px,
+    -3.2rem 3rem 2px;
+  animation: drift-study 6.8s ease-in-out infinite alternate;
+}
+[data-phase="night"] .study-light b {
+  position: absolute;
+  top: 0;
+  left: 1.6rem;
+  width: 4.4rem;
+  height: 1.2rem;
+  opacity: 0.85;
+  background: linear-gradient(100deg, var(--deep), var(--solid));
+  clip-path: polygon(26% 0, 74% 0, 100% 100%, 0% 100%);
+}
+@keyframes mark-study {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes drift-study {
+  from {
+    opacity: 0.25;
+    transform: translate(-8px, 1.1rem);
+  }
+  to {
+    opacity: 0.92;
+    transform: translate(14px, -0.88rem);
+  }
+}
+.reading-views,
+.reading-views button,
+.serial-card-actions,
+.serial-card-actions button,
+.serial-chips,
+.serial-tools,
+.serial-heading,
+.serial-heading span,
+.serial-progress strong,
+.serial-quick,
+.spine-key,
+.spine-top,
+.spine-top button,
+.spine-line,
+.spine-list button,
+.spine-list em {
+  display: flex;
+  align-items: center;
+}
+.reading-views {
+  background: var(--control);
+  padding: 0.25rem;
+  gap: 0.2rem;
+  border-radius: 0.87rem;
+  border: 1px solid var(--line);
+  margin-bottom: 0.8rem;
+}
+.reading-views button {
+  gap: 0.45rem;
+  flex: 1;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.3rem;
+  border-radius: 0.62rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.reading-views button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 5px #172c2522;
+}
+.reading-views b {
+  background: var(--solid);
+  color: var(--on-solid);
+  font-size: 0.7rem;
+  padding: 0.03em 0.38rem;
+  border-radius: 3rem;
+}
+.serial-chips {
+  overflow-x: auto;
+  white-space: nowrap;
+  padding: 0.35rem 0.2rem;
+  margin: 0.6rem -0.2rem 0.72rem;
+  scrollbar-width: thin;
+  gap: 0.52rem;
+}
+.serial-chips button {
+  font-size: 0.83rem;
+  padding: 0.48rem 0.77rem;
+  border-radius: 1rem;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: var(--surface);
+}
+.serial-chips button[aria-pressed="true"],
+.serial-weekdays .btn[aria-pressed="true"] {
+  color: var(--on-solid);
+  border-color: transparent;
+  background: var(--solid);
+}
+.serial-card-actions {
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  margin-block: -0.22rem;
+}
+.serial-card-actions button,
+.serial-heading span {
+  gap: 0.34rem;
+  font-size: 0.8rem;
+  border-radius: 0.56rem;
+  color: var(--muted);
+  padding: 0.3rem 0.6rem;
+  font-weight: 580;
+  background: var(--control);
+}
+.serial-card-actions button {
+  min-height: 2.5rem;
+}
+.serial-card-actions [data-active="true"],
+.serial-heading [data-active="true"] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.serial-center .card-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr));
+}
+.serial-item {
+  padding: 1rem;
+  gap: 0.6rem;
+  overflow-wrap: anywhere;
+}
+.serial-item p,
+.serial-progress small {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+.serial-item strong {
+  font-weight: 650;
+  font-size: 0.87rem;
+  color: var(--accent);
+}
+.serial-heading,
+.serial-quick,
+.spine-key,
+.spine-top {
+  justify-content: space-between;
+  gap: 0.62rem;
+  flex-wrap: wrap;
+}
+.serial-heading h3 {
+  flex: 1;
+  min-width: min(7rem, 100%);
+}
+.serial-progress {
+  padding: 0.68rem;
+  border-radius: 0.8rem;
+  background: var(--control);
+}
+.serial-progress strong {
+  gap: 0.35rem;
+}
+.serial-progress progress {
+  width: 100%;
+  margin: 0.55rem 0 0.37rem;
+}
+.serial-progress small {
+  display: block;
+}
+.serial-tools {
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-top: auto;
+  flex-wrap: wrap;
+}
+.serial-quick {
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+.serial-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.24rem;
+}
+.serial-weekdays .btn.small {
+  padding: 0.3rem 0;
+}
+.serial-editor .reading-toggle,
+.spine-editor .reading-toggle {
+  cursor: pointer;
+}
+.serial-editor details li {
+  font-size: 0.86rem;
+  margin-top: 0.4rem;
+}
+/* Physical ownership is independent of the read marker and chapter counter. */
+.spine-room > p {
+  margin: 0.3rem 0 0.85rem;
+}
+.spine-key {
+  gap: 0.18rem;
+  color: var(--muted);
+}
+.spine-wood {
+  --wood-color: color-mix(in srgb, #bb8054 68%, var(--solid));
+  --wood-dark: color-mix(in srgb, #4d2c1e 68%, var(--deep));
+  --wood-light: color-mix(in srgb, #ffe8bd 76%, var(--solid));
+  border: 0.58rem solid var(--wood-color);
+  border-bottom: none;
+  border-radius: 1rem;
+  overflow: hidden;
+  box-shadow: 0 0.48rem 1rem #341d121d;
+  position: relative;
+}
+.spine-wood > section,
+.spine-wood > p {
+  background:
+    linear-gradient(91deg, #31190724, transparent 18%, #301a0924),
+    repeating-linear-gradient(
+      90deg,
+      #30170712 0 1px,
+      transparent 2px 4px,
+      #30170719 5px 6px,
+      transparent 7px 20px
+    ),
+    linear-gradient(180deg, var(--wood-dark), var(--wood-color));
+  box-shadow: inset 0 0.62rem 0.76rem #2010085e;
+  padding: 0 0.9rem;
+  color: #fff7df;
+}
+.spine-wood > section::after {
+  content: "";
+  display: block;
+  margin: 0 -0.9rem;
+  height: 1.1rem;
+  background:
+    repeating-linear-gradient(1deg, #53331114 0 1px, transparent 2px 4px),
+    linear-gradient(180deg, var(--wood-light), var(--wood-color) 40% 84%, var(--wood-dark));
+}
+.spine-wood > p {
+  padding: 2rem;
+  text-align: center;
+}
+.spine-top button {
+  color: inherit;
+  min-height: 2.75rem;
+  gap: 0.3rem;
+  font-weight: 650;
+  font-size: 0.92rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 2px #291400;
+}
+.spine-top button:first-child {
+  flex: 1;
+}
+.spine-top button:last-child {
+  font-size: 0.8rem;
+}
+.spine-line {
+  align-items: flex-end;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.88rem 0.45rem 0.16rem;
+  margin: 0 -0.38rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--wood-light) var(--wood-dark);
+  position: relative;
+  scroll-snap-type: x proximity;
+  gap: 0.15rem;
+}
+.spine-copy {
+  --jacket: #235348;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  position: relative;
+  scroll-snap-align: start;
+  width: 2.8rem;
+  height: 10.55rem;
+  flex: none;
+  color: #fff9e8;
+  border-radius: 0.38rem 0.38rem 0.22rem 0.22rem;
+  border: 1px solid #21191555;
+  background:
+    linear-gradient(
+      90deg,
+      #26190360,
+      transparent 7%,
+      #fff3 16%,
+      transparent 25% 79%,
+      #fff2 86%,
+      #26190355
+    ),
+    linear-gradient(173deg, transparent 68%, #0002 68.3%), var(--jacket);
+  box-shadow: 0.14rem 0.22rem 0.28rem #35190c77;
+  padding: 0.26rem 0.3rem 0.45rem;
+  transition:
+    transform 0.24s,
+    filter 0.24s;
+  transform-origin: 50% 98%;
+}
+.spine-copy[data-color="0"] {
+  --jacket: var(--deep);
+}
+.spine-copy[data-color="1"] {
+  --jacket: #824537;
+}
+.spine-copy[data-color="2"] {
+  --jacket: #34496b;
+}
+.spine-copy[data-color="3"] {
+  --jacket: #574863;
+}
+.spine-copy[data-color="4"] {
+  --jacket: #674920;
+}
+.spine-copy[data-held="false"] {
+  border: 1.6px dashed #fff6deca;
+  background:
+    linear-gradient(90deg, #26190335, #fff1 18%, transparent 40% 80%, #26190335),
+    color-mix(in srgb, var(--jacket) 55%, var(--wood-dark));
+}
+.spine-copy b {
+  font-family: "STSong", "SimSun", serif;
+  font-size: 0.95rem;
+  letter-spacing: 0.08em;
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin: auto;
+  max-height: 6.5rem;
+  flex: 1;
+  min-height: 0;
+  text-align: center;
+  font-size: 0.85rem;
+  letter-spacing: 0.02em;
+}
+.spine-copy span {
+  font: 700 13px/1.3 system-ui;
+  color: #fff4ce;
+}
+.spine-copy[data-state="reading"] span {
+  color: #ffd16b;
+}
+.spine-copy em {
+  font:
+    700 0.78rem/1.35 Georgia,
+    serif;
+  border-top: 2px double #ffedca91;
+  color: #fff1cd;
+  display: block;
+  min-width: 1.65rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-top: 0.14rem;
+}
+.spine-list {
+  display: grid;
+  gap: 0.4rem;
+}
+.spine-list button {
+  width: 100%;
+  text-align: left;
+  padding: 0.55rem;
+  gap: 0.7rem;
+  background: var(--control);
+  border-radius: 0.65rem;
+}
+.spine-list button > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.spine-list small,
+.spine-list time {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.spine-list em {
+  gap: 0.26rem;
+  font-style: normal;
+  color: var(--brand);
+}
+.spine-jacket {
+  width: 2.7rem;
+  flex: none;
+  aspect-ratio: 5/7;
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  background: linear-gradient(145deg, var(--deep), var(--solid));
+  color: var(--on-solid);
+  box-shadow: 0.14rem 0.12rem 0.3rem #221a1266;
+  border-radius: 0.25rem;
+}
+.spine-jacket strong {
+  font-size: 0.75rem;
+  max-width: 100%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  padding: 0.35rem;
+}
+.spine-jacket::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #24170061, transparent 6%, #fffbdf44 7%, transparent 11%);
+}
+.spine-jacket img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.spine-feature {
+  display: grid;
+  grid-template-columns: 5.9rem minmax(0, 1fr);
+  gap: 1.15rem;
+  align-items: center;
+}
+.spine-feature .spine-jacket {
+  width: 100%;
+  animation: turn-spine 0.48s cubic-bezier(0.19, 0.83, 0.33, 1) both;
+  transform-origin: left;
+}
+.spine-feature .spine-jacket strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 0.55rem;
+  text-align: center;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+@keyframes turn-spine {
+  from {
+    transform: perspective(35rem) rotateY(-83deg) scale(0.75);
+  }
+  to {
+    transform: perspective(35rem) rotateY(0) scale(1);
+  }
+}
+@media (hover: hover) {
+  .spine-copy:hover,
+  .spine-copy:focus-visible {
+    transform: translateY(-0.6rem) rotate(-3deg);
+    filter: brightness(1.16);
+  }
+  .reading-views button:hover,
+  .serial-card-actions button:hover,
+  .serial-chips button[aria-pressed="false"]:hover,
+  .spine-list button:hover {
+    background: var(--tint);
+    color: var(--accent);
+  }
+}
+@media (max-width: 720px) {
+  .reading-novel .reading-resume {
+    grid-template-columns: 4.5rem minmax(0, 1fr);
+    padding: 0.95rem;
+    gap: 0.65rem 0.9rem;
+  }
+  .reading-novel .reading-last h3 {
+    padding-right: 1.45rem;
+  }
+  .study-light span {
+    right: 1rem;
+    height: 2rem;
+  }
+  .reading-views button {
+    font-size: 0.82rem;
+    gap: 0.32rem;
+  }
+  .serial-tools {
+    gap: 0.4rem;
+  }
+  .spine-feature {
+    grid-template-columns: 4.6rem minmax(0, 1fr);
+    gap: 0.85rem;
+  }
+}
+@media (max-width: 390px) {
+  .reading-views button {
+    font-size: 0.8rem;
+    padding: 0.14rem;
+  }
+  .reading-views button svg {
+    display: none;
+  }
+  .serial-heading span {
+    font-size: 0.74rem;
+  }
+}
+@media (max-width: 365px) {
+  .serial-editor .form-pair,
+  .spine-editor .form-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.reading-shelf[data-animate="false"] .study-light i,
+.reading-shelf[data-animate="false"] .study-light span,
+body:has(.reading-shelf[data-animate="false"]) .spine-feature .spine-jacket {
+  animation: none;
+}
+.reading-shelf[data-animate="false"] .study-light i {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .study-light i,
+  .study-light span,
+  .spine-feature .spine-jacket {
+    animation: none;
+  }
+  .spine-copy {
+    transition: none;
+  }
+  .spine-copy:hover {
+    transform: none;
+  }
+}

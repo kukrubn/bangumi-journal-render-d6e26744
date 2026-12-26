@@ -1,3 +1,4 @@
+import { emptyExtra, parseExtra, type ReadingExtra } from "./reading-extra.ts";
 import { operationId } from "./operation-id.ts";
 import {
   AppError,
@@ -31,6 +32,7 @@ export type ReadingEvent = {
 export type Book = {
   id: string;
   revision?: string;
+  extra?: ReadingExtra;
   kind: ReadingKind;
   title: string;
   original: string | null;
@@ -121,6 +123,13 @@ function unique(values: string[], label: string) {
   if (new Set(values).size !== values.length) throw new AppError(422, label + "有重复");
 }
 
+export function parseReadingNote(r: unknown): ReadingNote {
+  const n = record(r);
+  const body = textField(n.body, 4000, "笔记") ?? "",
+    location = textField(n.location, 120, "书签") ?? "";
+  if (!body && !location) invalid("笔记内容");
+  return { id: uuid(n.id), body, location, day: date(n.day) };
+}
 export function parseBook(raw: unknown): Book {
   const b = record(raw);
   const kind = choice(b.kind, ["manga", "novel"], "书籍类型");
@@ -147,13 +156,7 @@ export function parseBook(raw: unknown): Book {
   )
     throw new AppError(422, "已读或更新进度超过总数，请核对卷数、章节数");
   const tags = array(b.tags, 20, (r) => textField(r, 32, "标签") ?? invalid("标签"));
-  const notes = array(b.notes, 1000, (r) => {
-    const n = record(r);
-    const body = textField(n.body, 4000, "笔记") ?? "",
-      location = textField(n.location, 120, "书签") ?? "";
-    if (!body && !location) invalid("笔记内容");
-    return { id: uuid(n.id), body, location, day: date(n.day) };
-  });
+  const notes = array(b.notes, 1000, parseReadingNote);
   const events = array(b.events, 20000, (r) => {
     const e = record(r);
     return {
@@ -175,6 +178,7 @@ export function parseBook(raw: unknown): Book {
   const link = (v: unknown, label: string) => textField(httpUrl(v, label), 2048, label);
   return {
     id: uuid(b.id),
+    ...(b.extra === undefined ? {} : { extra: parseExtra(b.extra) }),
     ...(b.revision ? { revision: uuid(b.revision) } : {}),
     kind,
     title: textField(b.title, 300, "书名") ?? invalid("书名"),
@@ -228,7 +232,28 @@ export type BookAction = {
   at: string;
   expected: string | null;
   book: Book | null;
+  noteChange?: { before: ReadingNote | null; after: ReadingNote | null };
 };
+export function parseNoteChange(raw: unknown) {
+  const data = record(raw);
+  const before = data.before === null ? null : parseReadingNote(data.before);
+  const after = data.after === null ? null : parseReadingNote(data.after);
+  if ((!before && !after) || (before && after && before.id !== after.id)) invalid("笔记修改");
+  return { before, after };
+}
+function diffNote(current: Book, next: Book) {
+  // Keep the provisional book in the outbox for manual recovery, but only send the changed note.
+  const withoutNotes = (b: Book) =>
+    JSON.stringify({ ...parseBook(b), updatedAt: null, revision: null, notes: [] });
+  if (withoutNotes(current) !== withoutNotes(next)) return;
+  const a = new Map(current.notes.map((n) => [n.id, n])),
+    b = new Map(next.notes.map((n) => [n.id, n]));
+  const changed = [...new Set([...a.keys(), ...b.keys()])].filter(
+    (id) => JSON.stringify(a.get(id)) !== JSON.stringify(b.get(id)),
+  );
+  if (changed.length === 1)
+    return { before: a.get(changed[0]) ?? null, after: b.get(changed[0]) ?? null };
+}
 export function editBook(
   current: Book | undefined,
   draft: Book | null,
@@ -259,12 +284,13 @@ export function editBook(
   if (current && log) {
     const day = shanghaiDay(now);
     const delta = {
-      chapters: +Math.max(0, next.chapter - current.chapter).toFixed(2),
+      chapters: Math.max(0, Math.floor(next.chapter) - Math.floor(current.chapter)),
       volumes: Math.max(0, next.volume - current.volume),
       minutes: Math.max(0, next.minutes - current.minutes),
       words: Math.max(0, next.words - current.words),
     };
     if (Object.values(delta).some((n) => n > 0)) {
+      next.extra = { ...emptyExtra(), ...next.extra, lastReadAt: at };
       const row = next.events.find((e) => e.day === day);
       if (row) {
         for (const k of Object.keys(delta) as (keyof typeof delta)[])
@@ -273,14 +299,31 @@ export function editBook(
       if (next.status === "planned" && current.status === "planned") next.status = "reading";
     }
   }
-  return { ...command, book: next };
+  const change = current && current.notes !== draft.notes ? diffNote(current, next) : undefined;
+  return { ...command, book: next, ...(change ? { noteChange: change } : {}) };
 }
 export function applyBook(books: Book[], change: BookAction): Book[] {
   const { book, entryId, expected, id } = change;
   const prev = books.find((b) => b.id === entryId);
   if (book && (book.id !== entryId || book.revision !== id || book.updatedAt !== change.at))
     invalid("书籍版本");
-  if ((!book && !prev) || prev?.revision === id) return books;
+  if (prev?.revision === id) return books;
+  if (change.noteChange) {
+    if (!prev) throw new AppError(409, "作品已被移除");
+    const { before, after } = change.noteChange;
+    const target = (before ?? after)!.id;
+    const old = prev.notes.find((n) => n.id === target);
+    if (JSON.stringify(old ? parseReadingNote(old) : null) !== JSON.stringify(before))
+      throw new AppError(409, "这条笔记已在另一端修改，请核对");
+    const notes = prev.notes.filter((n) => n.id !== target);
+    if (after) notes.unshift(after);
+    if (notes.length > 1000) invalid("笔记数量");
+    return [
+      { ...prev, notes, revision: id, updatedAt: change.at },
+      ...books.filter((b) => b.id !== entryId),
+    ];
+  }
+  if (!book && !prev) return books;
   if (
     (expected === null && prev) ||
     (expected !== null && prev?.revision !== expected) ||

@@ -69,8 +69,10 @@ export async function checkReadingSync(desktop: Page, mobile: Page, admin: Page)
         },
       },
     });
-  assert.equal((await legacySave(initial.shelf.settingsVersion)).status(), 409);
+  // A reading change no longer increments the unrelated settings version.
+  assert.equal(created.shelf.settingsVersion, initial.shelf.settingsVersion);
   assert.equal((await legacySave(created.shelf.settingsVersion)).status(), 200);
+  assert.equal((await legacySave(created.shelf.settingsVersion)).status(), 409);
   assert.deepEqual((await full(desktop)).books, created.books);
   await goToNovels(mobile);
   await progress(mobile, 2);
@@ -85,6 +87,33 @@ export async function checkReadingSync(desktop: Page, mobile: Page, admin: Page)
     await status(mobile, "离线 · 1 项待传");
   };
   try {
+    // Two notes originating on the same version survive independently.
+    const annotate = async (p: Page, body: string) => {
+      await button(p, "笔记 " + name).click();
+      const modal = p.getByRole("dialog");
+      await modal.locator('[name="body"]').fill(body);
+      await modal.getByRole("button", { name: "保存笔记", exact: true }).click();
+      await modal.waitFor({ state: "hidden" });
+    };
+    await mobile.context().setOffline(true);
+    await status(mobile, "离线浏览");
+    await annotate(mobile, "离线摘录");
+    await status(mobile, "离线 · 1 项待传");
+    await annotate(desktop, "桌面笔记");
+    await status(desktop);
+    const outgoing = mobile.waitForRequest(
+      (r) =>
+        r.method() === "POST" &&
+        r.url().includes("/api/library/sync") &&
+        !!r.postDataJSON().action?.noteChange,
+    );
+    await mobile.context().setOffline(false);
+    assert.equal((await outgoing).postDataJSON().action.book, null);
+    await status(mobile);
+    const notes = (await full(mobile)).books[0].notes;
+    assert.deepEqual(notes.map((n) => n.body).sort(), ["离线摘录", "桌面笔记"].sort());
+    await desktop.reload();
+    await status(desktop);
     await advanceOffline(3);
     const offline = await mobile.reload();
     assert(offline?.fromServiceWorker());
