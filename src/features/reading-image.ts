@@ -1,4 +1,5 @@
 import { MAX_COVER_BYTES, MAX_COVER_EDGE, parseCustomCover } from "@/lib/domain/reading-cover";
+import { maxSpineBytes } from "@/lib/domain/reading-extra";
 
 // Check dimensions before the browser allocates a decoded surface. Never feed a
 // selected file to the preview directly, even when its MIME type looks valid.
@@ -83,22 +84,25 @@ function inspect(data: DataView, type: string) {
   return invalid();
 }
 
-function compress(source: HTMLImageElement) {
+function compress(source: HTMLImageElement, spine: boolean) {
   const w = source.naturalWidth,
     h = source.naturalHeight;
   checkSize(w, h);
-  const cropH = Math.min(h, (w * 7) / 5),
-    cropW = (cropH * 5) / 7;
+  const [x, y, edge, bytes] = spine
+    ? [1, 4, 320, maxSpineBytes]
+    : [5, 7, MAX_COVER_EDGE, MAX_COVER_BYTES];
+  const cropH = Math.min(h, (w * y) / x),
+    cropW = (cropH * x) / y;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("当前浏览器无法处理封面。");
   // Re-render the oriented pixels into a fresh canvas. Original file data,
   // embedded metadata and transparent pixels are never stored with the book.
-  const units = Math.max(1, Math.floor(Math.min(MAX_COVER_EDGE, cropH) / 7));
+  const units = Math.max(1, Math.floor(Math.min(edge, cropH) / y));
   for (const scale of [1, 0.8, 0.6, 0.4]) {
     const size = Math.max(1, Math.floor(units * scale));
-    canvas.width = size * 5;
-    canvas.height = size * 7;
+    canvas.width = size * x;
+    canvas.height = size * y;
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.imageSmoothingQuality = "high";
@@ -115,14 +119,14 @@ function compress(source: HTMLImageElement) {
     );
     for (const quality of [0.88, 0.72, 0.56]) {
       const src = canvas.toDataURL("image/jpeg", quality);
-      if (src.length <= "data:image/jpeg;base64,".length + 4 * Math.ceil(MAX_COVER_BYTES / 3))
+      if (src.length <= "data:image/jpeg;base64,".length + 4 * Math.ceil(bytes / 3))
         return parseCustomCover(src);
     }
   }
   throw new Error("封面压缩失败，请换一张图片。");
 }
 
-export async function prepareBookCover(file: File) {
+export async function prepareBookCover(file: File, shape: "cover" | "spine" = "cover") {
   if (
     !file.size ||
     file.size > 8 * 1024 * 1024 ||
@@ -135,7 +139,7 @@ export async function prepareBookCover(file: File) {
     const image = new Image();
     image.src = src;
     await image.decode().catch(invalid);
-    return compress(image);
+    return compress(image, shape === "spine");
   } finally {
     URL.revokeObjectURL(src);
   }

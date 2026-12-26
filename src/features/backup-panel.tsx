@@ -6,6 +6,8 @@ import { tableLabels, type Preview } from "@/lib/domain/backup";
 import { AppError } from "@/lib/domain/library";
 import { message, request } from "@/lib/client";
 import { saveGuestFile } from "./guest-download";
+import { BackupHistory } from "./backup-history";
+import { useBackupOwner } from "./backup-schedule";
 import {checkSession,ownerHeaders} from "@/lib/offline/session";
 
 type Result = { preview: Preview; revision: string };
@@ -39,7 +41,8 @@ type GuestExport = typeof import("@/lib/guest/transport").exportGuestFile;
 
 export function BackupPanel({ onRestored, exportLocal }: { onRestored?: () => void; exportLocal?: GuestExport } = {}) {
   const guest = !!exportLocal;
-  const [file, setFile] = useState<{ name: string; data: unknown } | null>(null);
+  const owner = useBackupOwner(guest);
+  const [file, setFile] = useState<{ name: string; data: unknown; snapshotId?: string } | null>(null);
   const [plan, setPlan] = useState<Result | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false),
@@ -58,7 +61,16 @@ export function BackupPanel({ onRestored, exportLocal }: { onRestored?: () => vo
   async function download(format: "json" | "csv" | "zip") {
     if (!exportLocal) return;
     const { blob, name } = await exportLocal(format);
+    await saveFile(blob, name, format);
+  }
+  async function saveFile(blob: Blob, name: string, format: "json" | "csv" | "zip") {
     setFallback("");
+    // The native local-export bridge is restricted to /guest/settings.
+    if (!guest && navigator.userAgent.includes("BangumiJournalAndroid/")) {
+      setFallback(await blob.text());
+      setNotice("请将快照内容复制到本机文件，并保存为 .json。");
+      return;
+    }
     if (legacyAndroid) {
       const text = await blob.text();
       try {
@@ -97,19 +109,21 @@ export function BackupPanel({ onRestored, exportLocal }: { onRestored?: () => vo
   function choose(event: ChangeEvent<HTMLInputElement>) {
     const upload = event.target.files?.[0];
     if (!upload) return;
-    void work(async () => {
-      setPlan(null);
-      setFile(null);
-      setSelected(new Set());
-      let data: unknown;
-      try {
-        data = JSON.parse((await upload.text()).replace(/^\uFEFF/, ""));
-      } catch {
-        throw new AppError(422, "文件不是有效的 JSON 备份");
-      }
-      setFile({ name: upload.name, data });
-      await preview(data);
-    });
+    void work(() => previewFile(upload, upload.name));
+  }
+  async function previewFile(upload: Blob, name: string, snapshotId?: string) {
+    setPlan(null);
+    setFile(null);
+    setSelected(new Set());
+    if (snapshotId && control.current) control.current.value = "";
+    let data: unknown;
+    try {
+      data = JSON.parse((await upload.text()).replace(/^\uFEFF/, ""));
+    } catch {
+      throw new AppError(422, "文件不是有效的 JSON 备份");
+    }
+    setFile({ name, data, snapshotId });
+    await preview(data);
   }
   function apply() {
     if (!file || !plan) return;
@@ -165,6 +179,24 @@ export function BackupPanel({ onRestored, exportLocal }: { onRestored?: () => vo
         })}
       </div>
       {legacyAndroid && <p>当前安卓版本支持复制文本备份。覆盖安装新版 APK 后，可直接保存 JSON、CSV 和 ZIP 文件。</p>}
+      {owner && (
+        <BackupHistory
+          key={owner.guest ? "guest" : owner.scope}
+          owner={owner}
+          busy={busy}
+          run={work}
+          download={saveFile}
+          preview={previewFile}
+          removed={(id) => {
+            setFallback("");
+            if (file?.snapshotId === id) {
+              setFile(null);
+              setPlan(null);
+              setSelected(new Set());
+            }
+          }}
+        />
+      )}
       {fallback && <label>请长按复制备份内容<textarea value={fallback} readOnly
         onFocus={e => e.currentTarget.select()} rows={5} /></label>}
       <label className="backup-upload">

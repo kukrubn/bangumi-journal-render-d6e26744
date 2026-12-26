@@ -34,7 +34,22 @@ function values(row: BackupRow, cols: string[]) {
       !Array.isArray(value) &&
       value.books
     )
-      return { ...value, books: value.books.map(({ customCover, ...metadata }) => metadata) };
+      return {
+        ...value,
+        books: value.books.map(({ customCover, ...metadata }) => {
+          if (!metadata.extra) return metadata;
+          return {
+            ...metadata,
+            extra: {
+              ...metadata.extra,
+              volumes: metadata.extra.volumes.map((v) => ({
+                ...v,
+                spineImage: v.spineImage?.startsWith("data:") ? undefined : v.spineImage,
+              })),
+            },
+          };
+        }),
+      };
     return value;
   });
 }
@@ -128,6 +143,8 @@ export function fullCsvZip(tables: Tables) {
           "上次阅读时间",
           "来源封面链接",
           "自定义封面",
+          "书柜（柜内排序）",
+          "分卷花费（元）",
         ],
         books.map((b) => [
           b.id,
@@ -159,6 +176,10 @@ export function fullCsvZip(tables: Tables) {
           b.extra?.lastReadAt,
           b.cover,
           b.customCover ? "是" : "否",
+          b.extra?.cabinets?.map((c) => c.name + "（" + c.position + "）").join("、"),
+          b.extra?.volumes.some((v) => v.priceCents != null)
+            ? (b.extra.volumes.reduce((sum, v) => sum + (v.priceCents ?? 0), 0) / 100).toFixed(2)
+            : null,
         ]),
       ),
     );
@@ -177,6 +198,13 @@ export function fullCsvZip(tables: Tables) {
           "评分",
           "感想",
           "封面",
+          "购入价（元）",
+          "购买日期",
+          "购买渠道",
+          "版本",
+          "书脊颜色",
+          "书脊文字",
+          "书脊图片",
         ],
         books.flatMap((b) =>
           (b.extra?.volumes ?? []).map((v) => [
@@ -192,6 +220,17 @@ export function fullCsvZip(tables: Tables) {
             v.rating,
             v.review,
             v.cover,
+            v.priceCents == null ? null : (v.priceCents / 100).toFixed(2),
+            v.boughtOn,
+            v.channel,
+            v.edition,
+            v.spineColor,
+            v.spineText,
+            v.spineImage?.startsWith("data:")
+              ? "自定义图片"
+              : v.spineImage === "cover"
+                ? "沿用封面"
+                : v.spineImage,
           ]),
         ),
       ),

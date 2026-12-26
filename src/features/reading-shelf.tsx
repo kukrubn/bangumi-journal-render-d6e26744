@@ -28,6 +28,7 @@ import { title, shanghaiDay, type Entry } from "@/lib/domain/library";
 import { atmosphere, roomLights } from "@/lib/domain/room-signals";
 import { newBook, type Book, type ReadingKind } from "@/lib/domain/reading";
 import { BookCatalog } from "./book-catalog";
+import { ProgressiveCover } from "./cover";
 import {
   ReadingEditor,
   ReadingFinish,
@@ -68,7 +69,7 @@ type PanelType = "edit" | "progress" | "notes" | "create" | "finish" | "plan";
 type Panel = VolumePanel | { type: "catalog" } | { type: PanelType; book: Book };
 type Actions = {
   today: string;
-  volumes: (book: Book, edit?: ReadingVolume) => void;
+  volumes: (book: Book, edit?: ReadingVolume, organize?: boolean) => void;
   locked: boolean;
   open: (type: PanelType, book: Book) => void;
   step: (book: Book, unit: "chapter" | "volume") => void;
@@ -85,26 +86,20 @@ const unitsLeft = (book: Book) => {
         : "暂未更新";
 };
 
-function ReadingCover({ book }: { book: Book }) {
-  const [failed, fail] = useState<string | null>(null);
+function ReadingCover({ book, priority = false }: { book: Book; priority?: boolean }) {
   const cover = book.customCover ?? book.cover;
-  const manga = book.kind === "manga";
+  const jacket = (
+    <span className="reading-jacket">
+      {book.kind === "manga" ? <PanelsTopLeft size={28} /> : <BookOpen size={28} />}
+      <b>{Array.from(book.title).slice(0, 10).join("")}</b>
+    </span>
+  );
   return (
     <span aria-hidden="true" className="reading-cover">
-      {cover && cover !== failed ? (
-        <img
-          src={cover}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => fail(cover)}
-        />
+      {cover ? (
+        <ProgressiveCover key={cover} url={cover} alt="" fallback={jacket} priority={priority} />
       ) : (
-        <span className="reading-jacket">
-          {manga ? <PanelsTopLeft size={28} /> : <BookOpen size={28} />}
-          <b>{Array.from(book.title).slice(0, 10).join("")}</b>
-        </span>
+        jacket
       )}
     </span>
   );
@@ -149,7 +144,7 @@ function ContinueReading({
           </div>
         </>
       )}
-      <ReadingCover book={book} />
+      <ReadingCover book={book} priority />
       <div className="reading-last">
         <small>
           <Bookmark size={14} fill="currentColor" />
@@ -439,7 +434,7 @@ function ReadingCollection({
           />
         </div>
         <select aria-label="书架排序" value={sort} onChange={(e) => setSort(e.target.value)}>
-          <option value="recent">{view === "spines" ? "固定书柜顺序" : "最近更新"}</option>
+          <option value="recent">{view === "spines" ? "书柜顺序" : "最近更新"}</option>
           <option value="added">最近收藏</option>
           <option value="rating">评分优先</option>
           <option value="unread">积攒最多</option>
@@ -493,7 +488,7 @@ function ReadingCollection({
         view === "center" ? (
           <ReadingCenter books={list} kind={kind} today={actions.today} open={actions.open} />
         ) : view === "spines" ? (
-          <Bookcase books={list} open={actions.volumes} />
+          <Bookcase books={list} allBooks={books} open={actions.volumes} sort={sort} />
         ) : (
           <div className="reading-grid">
             <WindowedGrid count={list.length}>
@@ -706,7 +701,7 @@ export function ReadingShelf({
               locked,
               step,
               today,
-              volumes: (book, edit) => change({ type: "volumes", book, edit }),
+              volumes: (book, edit, organize) => change({ type: "volumes", book, edit, organize }),
             }}
           />
         </>
@@ -728,11 +723,17 @@ export function ReadingShelf({
       )}
       {panel?.type === "catalog" && (
         <BookCatalog
+          ownerId={ownerId}
           kind={kind}
           onClose={close}
           onChoose={(seed) => {
-            const duplicate = books.find((b) =>
-              seed.bangumiId ? b.bangumiId === seed.bangumiId : !!seed.url && b.url === seed.url,
+            const duplicate = books.find(
+              (b) =>
+                (!!seed.bangumiId && b.bangumiId === seed.bangumiId) ||
+                (!!seed.neodbId &&
+                  (b.neodbId === seed.neodbId ||
+                    b.url?.replace(/\/$/, "") === "https://neodb.social/book/" + seed.neodbId)) ||
+                (!!seed.url && b.url === seed.url),
             );
             if (duplicate) {
               open("edit", duplicate);
@@ -751,7 +752,7 @@ export function ReadingShelf({
         />
       )}
       {panel?.type === "plan" && <PlanEditor {...common} book={panel.book} />}
-      {panel?.type === "volumes" && <VolumeEditor {...common} panel={panel} />}
+      {panel?.type === "volumes" && <VolumeEditor {...common} panel={panel} books={books} />}
       {panel?.type === "progress" && (
         <ReadingProgress
           ownerId={ownerId}

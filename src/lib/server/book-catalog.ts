@@ -29,7 +29,7 @@ async function fetchNeo(path: string): Promise<unknown> {
       headers: {
         Accept: "application/json",
         "User-Agent":
-          "kukrubn/bangumi-journal/1.5.2 (https://github.com/kukrubn/bangumi-journal-render-d6e26744)",
+          "kukrubn/bangumi-journal/1.6.0 (https://github.com/kukrubn/bangumi-journal-render-d6e26744)",
       },
       cache: "no-store",
       credentials: "omit",
@@ -95,7 +95,10 @@ export async function books(params: URLSearchParams): Promise<BookPage> {
   const query = bookQuery(params);
   if (query.provider === "bangumi") {
     if (query.byId)
-      return page(await upstream(null, "/v0/subjects/" + query.q, 6 * 3600000), query);
+      return page(
+        await upstream(null, "/v0/subjects/" + query.q, query.refresh ? 0 : 6 * 3600000),
+        query,
+      );
     const result = await searchCatalog(null, 1, query.q, (query.page - 1) * pageSize, pageSize);
     return {
       ...page(result, query),
@@ -113,7 +116,7 @@ export async function books(params: URLSearchParams): Promise<BookPage> {
       });
   const key = query.kind + ":" + path;
   const hit = neoCache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.result;
+  if (!query.refresh && hit && hit.expires > Date.now()) return hit.result;
   const result = fetchNeo(path).then((raw) => page(raw, query));
   if (neoCache.size >= 48) neoCache.delete(neoCache.keys().next().value!);
   neoCache.set(key, { expires: Date.now() + 300000, result });

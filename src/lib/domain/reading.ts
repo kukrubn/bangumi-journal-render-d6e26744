@@ -1,4 +1,4 @@
-import { emptyExtra, parseExtra, type ReadingExtra } from "./reading-extra.ts";
+import { emptyExtra, hasBookcaseDetails, parseExtra, type ReadingExtra } from "./reading-extra.ts";
 import { parseCustomCover } from "./reading-cover.ts";
 import { operationId } from "./operation-id.ts";
 import {
@@ -45,6 +45,7 @@ export type Book = {
   customCover?: string;
   url: string | null;
   bangumiId: number | null;
+  neodbId?: string;
   status: ReadingStatus;
   volume: number;
   chapter: number;
@@ -178,6 +179,11 @@ export function parseBook(raw: unknown): Book {
     "阅读日期",
   );
   const link = (v: unknown, label: string) => textField(httpUrl(v, label), 2048, label);
+  if (
+    b.neodbId !== undefined &&
+    (typeof b.neodbId !== "string" || !/^[A-Za-z0-9]{22}$/.test(b.neodbId))
+  )
+    invalid("NeoDB 条目 ID");
   return {
     id: uuid(b.id),
     ...(b.extra === undefined ? {} : { extra: parseExtra(b.extra) }),
@@ -196,6 +202,7 @@ export function parseBook(raw: unknown): Book {
     ...(b.customCover === undefined ? {} : { customCover: parseCustomCover(b.customCover) }),
     url: link(b.url, "阅读链接"),
     bangumiId: integer(b.bangumiId, 1, 2147483647, "Bangumi ID"),
+    ...(b.neodbId === undefined ? {} : { neodbId: b.neodbId }),
     status: choice(b.status, ["planned", "reading", "completed", "on_hold", "dropped"], "阅读状态"),
     volume,
     chapter,
@@ -238,6 +245,7 @@ export type BookAction = {
   // Marker on the original action, not the network request. An older PWA's offline
   // queue can be sent by a newer PWA after the next launch.
   coverAware?: true;
+  studioAware?: true;
   noteChange?: { before: ReadingNote | null; after: ReadingNote | null };
 };
 export function mayDropLegacyCover(action: BookAction) {
@@ -250,6 +258,18 @@ export function mayDropLegacyCover(action: BookAction) {
   );
 }
 export const legacyCoverConflict = "这本书已有自定义封面，请更新应用后再记录，避免覆盖封面";
+
+export function legacyBookConflict(action: BookAction, current: Book) {
+  if (current.customCover && mayDropLegacyCover(action)) return legacyCoverConflict;
+  if (
+    !action.studioAware &&
+    action.book &&
+    !action.noteChange &&
+    action.expected &&
+    (current.neodbId || hasBookcaseDetails(current.extra))
+  )
+    return "这本书有新版书柜或来源资料，请更新应用后再记录，避免覆盖";
+}
 
 export function parseNoteChange(raw: unknown) {
   const data = record(raw);
@@ -320,7 +340,11 @@ export function editBook(
   return {
     ...command,
     book: next,
-    ...(change ? { noteChange: change } : current ? { coverAware: true as const } : {}),
+    ...(change
+      ? { noteChange: change }
+      : current
+        ? { coverAware: true as const, studioAware: true as const }
+        : {}),
   };
 }
 export function applyBook(books: Book[], change: BookAction): Book[] {
@@ -353,7 +377,8 @@ export function applyBook(books: Book[], change: BookAction): Book[] {
     throw new AppError(409, "这本书已在另一端修改，请核对后重新记录");
   const others = books.filter((b) => b.id !== entryId);
   if (!book) return others;
-  if (prev?.customCover && mayDropLegacyCover(change)) throw new AppError(409, legacyCoverConflict);
+  const conflict = prev && legacyBookConflict(change, prev);
+  if (conflict) throw new AppError(409, conflict);
   if (book.bangumiId && others.some((b) => b.bangumiId === book.bangumiId))
     throw new AppError(409, "这部作品已在书架中");
   return [book, ...others];

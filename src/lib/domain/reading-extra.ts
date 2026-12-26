@@ -9,6 +9,7 @@ import {
   shanghaiDay,
 } from "./library.ts";
 import type { Book } from "./reading.ts";
+import { parseCustomCover } from "./reading-cover.ts";
 
 export const cadenceLabels = {
   irregular: "不定期",
@@ -19,6 +20,10 @@ export const cadenceLabels = {
 };
 export const volumeKinds = { volume: "正卷", extra: "番外", special: "特别篇" };
 export const volumeStates = { planned: "未读", reading: "在读", completed: "已读" };
+export type Cabinet = { name: string; position: number };
+export const maxCabinets = 16;
+export const maxPriceCents = 99_999_999;
+export const maxSpineBytes = 12 * 1024;
 export type ReadingVolume = {
   id: string;
   label: string;
@@ -31,9 +36,18 @@ export type ReadingVolume = {
   review: string | null;
   page: number;
   pages: number | null;
+  // Omit unset fields so old volumes round-trip byte-for-byte in backups.
+  priceCents?: number;
+  boughtOn?: string;
+  channel?: string;
+  edition?: string;
+  spineColor?: string;
+  spineText?: string;
+  spineImage?: string; // "cover", a remote image URL, or a compact JPEG thumbnail
 };
 export type ReadingExtra = {
   volumes: ReadingVolume[];
+  cabinets?: Cabinet[];
   checkCatalog?: boolean;
   cadence: keyof typeof cadenceLabels;
   anchor: string | null;
@@ -68,6 +82,21 @@ const choice = <T extends string>(v: unknown, labels: Record<T, unknown>, name: 
   typeof v === "string" && Object.hasOwn(labels, v) ? (v as T) : fail(name);
 const bool = (v: unknown, label: string) => (typeof v === "boolean" ? v : fail(label));
 const date = (d: unknown) => isoDate(d) ?? fail("日期");
+export function hasBookcaseDetails(extra?: ReadingExtra) {
+  return !!(
+    extra?.cabinets?.length ||
+    extra?.volumes.some(
+      (v) =>
+        v.priceCents != null ||
+        v.boughtOn ||
+        v.channel ||
+        v.edition ||
+        v.spineColor ||
+        v.spineText ||
+        v.spineImage,
+    )
+  );
+}
 function text(raw: unknown, max: number, label: string) {
   const s = optionalText(raw);
   if (s && (s.length > max || s.includes("\0"))) fail(label);
@@ -81,6 +110,21 @@ export function parseVolume(raw: unknown): ReadingVolume {
   const v = record(raw);
   const pages = integer(v.pages, 1, 1000000, "总页数");
   const page = integer(v.page, 0, pages ?? 1000000, "页码") ?? 0;
+  const priceCents = integer(v.priceCents, 0, maxPriceCents, "购入金额（分）");
+  const boughtOn = optionalText(v.boughtOn);
+  const channel = text(v.channel, 80, "购买渠道");
+  const edition = text(v.edition, 60, "版本");
+  const spineColor = text(v.spineColor, 7, "书脊颜色");
+  if (spineColor && !/^#[\da-fA-F]{6}$/.test(spineColor)) fail("书脊颜色");
+  const spineText = text(v.spineText, 60, "书脊文字");
+  let spineImage = optionalText(v.spineImage);
+  if (spineImage?.startsWith("data:")) {
+    if (spineImage.length > "data:image/jpeg;base64,".length + (maxSpineBytes / 3) * 4)
+      fail("书脊图片大小");
+    spineImage = parseCustomCover(spineImage);
+  } else if (spineImage && spineImage !== "cover") {
+    spineImage = text(httpUrl(spineImage, "书脊图片"), 2048, "书脊图片");
+  }
   return {
     id: uuid(v.id).toLowerCase(),
     label: text(v.label, 80, "分卷名") ?? fail("分卷名"),
@@ -93,12 +137,25 @@ export function parseVolume(raw: unknown): ReadingVolume {
     review: text(v.review, 4000, "分卷感想"),
     page,
     pages,
+    ...(priceCents === null ? {} : { priceCents }),
+    ...(boughtOn && { boughtOn: date(boughtOn) }),
+    ...(channel && { channel }),
+    ...(edition && { edition }),
+    ...(spineColor && { spineColor }),
+    ...(spineText && { spineText }),
+    ...(spineImage && { spineImage }),
   };
 }
 export function parseExtra(raw: unknown): ReadingExtra {
   const e = { ...emptyExtra(), ...record(raw) } as Record<string, unknown>;
   const volumes = list(e.volumes, 3000, parseVolume);
   if (new Set(volumes.map((v) => v.id)).size !== volumes.length) fail("分卷标识");
+  const cabinets = list(e.cabinets ?? [], maxCabinets, (c) => ({
+    name: text(c.name, 32, "书柜名") ?? fail("书柜名"),
+    position: integer(c.position, 1, 99999, "柜内排序") ?? fail("柜内排序"),
+  }));
+  if (new Set(cabinets.map((c) => c.name)).size !== cabinets.length)
+    throw new AppError(422, "同一部作品不能重复放入同名书柜");
   const cadence = choice(e.cadence, cadenceLabels, "更新规律");
   const anchor = e.anchor == null ? null : date(e.anchor);
   if (cadence !== "irregular" && !anchor) throw new AppError(422, "请选择更新基准日");
@@ -134,6 +191,7 @@ export function parseExtra(raw: unknown): ReadingExtra {
   }));
   return {
     volumes,
+    ...(cabinets.length ? { cabinets } : {}),
     ...(e.checkCatalog === true ? { checkCatalog: true } : {}),
     cadence,
     anchor,

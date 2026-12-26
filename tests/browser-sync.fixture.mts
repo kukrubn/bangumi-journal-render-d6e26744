@@ -256,6 +256,10 @@ export async function checkBrowserSync(
     await mobile.locator(".bottom-nav a:visible[href='/settings']").click();
     await click(mobile, "检查应用更新");
     await see(mobile, "当前已是最新版本");
+    const { checkCloudBackup, checkBackupLogout, checkBackupHistory } = await import(
+      "./backup-history-browser.fixture.mts"
+    );
+    await checkCloudBackup(mobile);
     assert(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     let logoutRequests = 0;
     mobile.on("request", (r) => {
@@ -273,6 +277,7 @@ export async function checkBrowserSync(
     await click(mobile, "退出登录");
     await click(mobile, "确认退出");
     await mobile.waitForURL("**/login");
+    await checkBackupLogout(mobile);
     assert.equal(logoutRequests, 1);
     const remaining = await mobile.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolve) => {
@@ -342,6 +347,23 @@ export async function checkBrowserSync(
     await timer.goto(url + "/guest#novel");
     await checkTimer(timer);
     await timer.close();
+    const { checkBookCatalog } = await import("./book-catalog-browser.fixture.mts");
+    const catalogue = await open(390, true);
+    await catalogue.goto(url + "/guest#novel");
+    await checkBookCatalog(catalogue);
+    await catalogue.close();
+    const { checkBookcase } = await import("./reading-bookcase-browser.fixture.mts");
+    const cabinet = await open(390, true);
+    await cabinet.goto(url + "/guest#manga");
+    await checkBookcase(cabinet);
+    await cabinet.close();
+    const { checkLargeShelf } = await import("./large-shelf-browser.fixture.mts");
+    const large = await open(390, true);
+    await checkLargeShelf(large, url);
+    await large.close();
+    const history = await open(390, true);
+    await checkBackupHistory(history, url);
+    await history.close();
     const { checkCenter } = await import("./reading-center-browser.fixture.mts");
     const center = await open(390, true);
     await center.goto(url + "/guest#manga");
