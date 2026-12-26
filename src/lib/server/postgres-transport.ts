@@ -36,7 +36,7 @@ const tables: Record<string, TableSpec> = {
   },
   user_settings: {
     fields: "owner_id minutes_per_episode organizer", filters: "owner_id version",
-    select: ["minutes_per_episode,version"], order: [], conflicts: [],
+    select: ["minutes_per_episode,version", "organizer,version"], order: [], conflicts: [],
   },
 };
 

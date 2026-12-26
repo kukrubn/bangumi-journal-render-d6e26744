@@ -1,4 +1,8 @@
 "use client";
+import { MediaTabs, Room, Entrance, ReadingHero, useMediaSection } from "./media-room";
+import { ReadingShelf } from "./reading-shelf";
+import { editBook, type Book, type BookAction } from "@/lib/domain/reading";
+import { updateReading } from "@/lib/domain/organizer";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceHeader, WorkspaceNav } from "@/components/workspace-frame";
 import {
@@ -54,7 +58,12 @@ import { WindowedGrid } from "./windowed-grid";
 import { Discovery } from "./discovery";
 import { SeriesManager } from "./series";
 import { Notifications } from "./notifications";
-import { emptyOrganizer, mapOrganizer, type Preferences, type Organizer } from "@/lib/domain/organizer";
+import {
+  emptyOrganizer,
+  mapOrganizer,
+  type Preferences,
+  type Organizer,
+} from "@/lib/domain/organizer";
 import "./shelf-tools.css";
 
 type Dialog =
@@ -65,7 +74,12 @@ type Dialog =
   | { type: "episodes"; entry: Entry }
   | { type: "record"; options: Recording }
   | { type: "journal"; entry: Entry; links?: boolean; noteId?: string; episode?: number };
-type ProgressUndo = { entryId: string; requestId: string; version?: number; before?: ProgressSnapshot };
+type ProgressUndo = {
+  entryId: string;
+  requestId: string;
+  version?: number;
+  before?: ProgressSnapshot;
+};
 type Notice = { text: string; undo?: ProgressUndo; review?: Entry; conflict?: boolean };
 const groups = { all: "全部番剧", ...watchLabels };
 const icons = {
@@ -111,7 +125,7 @@ export function Library({
     [query, setQuery] = useState("");
   const entries = cloud ? initial : localEntries;
   const board = useMemo(
-    () => view === "library" ? watchBoard(entries, index, today) : [],
+    () => (view === "library" ? watchBoard(entries, index, today) : []),
     [view, entries, index, today],
   );
   const [localPrefs, setPrefs] = useState<Preferences>(() => ({
@@ -122,8 +136,27 @@ export function Library({
   const prefs = cloud ? initialPreferences : localPrefs;
   const organizer = useMemo(() => {
     if (!prefs.organizer) return emptyOrganizer();
-    return mapOrganizer(prefs.organizer, new Map(entries.map(e => [e.id, e.id])));
+    return mapOrganizer(prefs.organizer, new Map(entries.map((e) => [e.id, e.id])));
   }, [prefs.organizer, entries]);
+  const media = useMediaSection(view === "library");
+  const [bookBusy, setBookBusy] = useState(false);
+  const books = organizer.books ?? [];
+  const selected = books.filter((b) => b.kind === media.active);
+  async function writeBook(action: BookAction) {
+    setBookBusy(true);
+    try {
+      if (cloud) await cloud.engine.enqueueReading(action);
+      else await saveOrganizer(updateReading(organizer, action));
+    } finally {
+      setBookBusy(false);
+    }
+  }
+  const saveBook = async (next: Book, log = true) => {
+    const current = books.find((b) => b.id === next.id);
+    if (next.revision && !current) throw new AppError(409, "书籍已被移除，请重新打开书架");
+    await writeBook(editBook(current, next, log));
+  };
+  const removeBook = async (book: Book) => writeBook(editBook(book, null));
   const savingPrefs = useRef(false);
   const [saving, setSaving] = useState(false);
   const prefsDisabled = saving || (!!cloud && (pauseSchedule || prefs.organizer === undefined));
@@ -167,11 +200,17 @@ export function Library({
       epoch = mutation.current;
     try {
       setToday(shanghaiDay());
-      const result = await request<Preferences & { entries: Entry[]; index: JournalIndex }>("/api/library");
+      const result = await request<Preferences & { entries: Entry[]; index: JournalIndex }>(
+        "/api/library",
+      );
       if (seq === readSeq.current && epoch === mutation.current) {
         setEntries(result.entries);
         setIndex(result.index);
-        setPrefs({ minutes: result.minutes, settingsVersion: result.settingsVersion, organizer: result.organizer });
+        setPrefs({
+          minutes: result.minutes,
+          settingsVersion: result.settingsVersion,
+          organizer: result.organizer,
+        });
         setWarning("");
       }
     } catch (e) {
@@ -180,7 +219,7 @@ export function Library({
   }, [cloud]);
   const schedule = useScheduleSync(
     entries,
-    guest || pauseSchedule || !!dialog || busy.size > 0,
+    guest || media.active !== "anime" || pauseSchedule || !!dialog || busy.size > 0,
     refresh,
   );
   async function saveOrganizer(next: Organizer) {
@@ -189,7 +228,7 @@ export function Library({
     setSaving(true);
     try {
       const result = await request<Preferences>("/api/library/organizer", "PATCH", {
-        organizer: next,
+        organizer: cloud ? { series: next.series, reminders: next.reminders } : next,
         version: prefs.settingsVersion,
       });
       mutation.current++;
@@ -204,7 +243,7 @@ export function Library({
     }
   }
   async function collect(id: number, status: "planned" | "watching") {
-    const existing = latest.current.find(e => e.bangumi_id === id);
+    const existing = latest.current.find((e) => e.bangumi_id === id);
     if (existing) return existing;
     const result = await request<Saved>("/api/library/import", "POST", { subjectId: id, status });
     cloud?.engine.confirmed(result.entry);
@@ -263,7 +302,8 @@ export function Library({
     else if (close) setDialog(null);
     setNotice({
       text,
-      review: result.advanced && (!result.replayed || result.undoRequestId) ? result.entry : undefined,
+      review:
+        result.advanced && (!result.replayed || result.undoRequestId) ? result.entry : undefined,
       undo: result.undoRequestId
         ? {
             entryId: result.entry.id,
@@ -427,7 +467,16 @@ export function Library({
   function newEntry(s: Saved) {
     cloud?.engine.confirmed(s.entry);
     clearFilters();
-    accept(s, s.created === false ? "已核对并刷新条目资料" : "已保存《" + title(s.entry) + "》", true);
+    accept(
+      s,
+      s.created === false ? "已核对并刷新条目资料" : "已保存《" + title(s.entry) + "》",
+      true,
+    );
+  }
+  function home() {
+    clearFilters();
+    if (view === "library") media.select("room");
+    window.scrollTo({ top: 0 });
   }
   const groupButtons = (Object.keys(groups) as Filter[]).map((k) => {
     const Icon = icons[k];
@@ -449,8 +498,8 @@ export function Library({
       />
       <div className="shell">
         <aside className="side">
-          <WorkspaceNav view={view} guest={guest} />
-          {view === "library" && (
+          <WorkspaceNav view={view} guest={guest} onCurrent={home} />
+          {view === "library" && media.active === "anime" && (
             <>
               <h2>片单分组</h2>
               <nav aria-label="片单状态">{groupButtons}</nav>
@@ -493,179 +542,211 @@ export function Library({
               </button>
             </div>
           )}
-          {view === "calendar" ? (
-            <CalendarViews
-              entries={entries}
-              index={index}
-              today={today}
-              open={openJournal}
-              record={record}
-              write={write}
-            />
-          ) : (
-            <>
-              <section className="hero">
-                <div className="hero-copy">
-                  <h1>我的片单</h1>
-                  <p>
-                    {counts.all} 部番剧 <span>·</span> {counts.watching} 部在看
-                  </p>
-                  <div className="actions">
-                    <button className="btn hero-primary" onClick={() => setDialog({ type: "import" })}>
-                      <Download size={17} />从 Bangumi 导入
-                    </button>
-                    <button className="btn hero-secondary" onClick={() => setDialog({ type: "new" })}>
-                      <Plus size={17} />
-                      手动添加
-                    </button>
-                  </div>
-                </div>
-              </section>
-              <div className="mobile-add-actions">
-                <button className="btn primary" onClick={() => setDialog({ type: "import" })}>
-                  <Download size={16} />从 Bangumi 导入
-                </button>
-                <button className="btn neutral" onClick={() => setDialog({ type: "new" })}>
-                  <Plus size={16} />
-                  手动添加
-                </button>
-              </div>
-              <div className="shelf-tools" role="group" aria-label="探索与追番">
-                <button type="button" onClick={() => setDialog({ type: "discover" })}>
-                  <Compass size={18} />新番探索
-                </button>
-                <button type="button" onClick={() => setDialog({ type: "series" })}>
-                  <Layers3 size={18} />我的系列
-                </button>
-                <Notifications
-                  board={board}
-                  entries={entries}
-                  index={index}
-                  today={today}
-                  openEntry={openEntry}
-                  value={organizer.reminders}
-                  save={reminders => saveOrganizer({ ...organizer, reminders })}
-                  disabled={prefsDisabled}
+          {view === "library" && <MediaTabs media={media} />}
+          <div className="media-stage">
+            {view === "library" && <Entrance media={media} books={selected} />}
+            {view === "calendar" ? (
+              <CalendarViews
+                entries={entries}
+                index={index}
+                today={today}
+                open={openJournal}
+                record={record}
+                write={write}
+              />
+            ) : media.active === "room" ? (
+              <Room
+                media={media}
+                entries={entries}
+                books={books}
+                events={index.watch_events ?? []}
+                guest={guest}
+              />
+            ) : media.active !== "anime" ? (
+              <>
+                <ReadingHero books={selected} novel={media.active === "novel"} />
+                <ReadingShelf
+                  key={media.active}
+                  kind={media.active}
+                  books={selected}
+                  anime={entries}
+                  save={saveBook}
+                  remove={removeBook}
+                  busy={bookBusy || saving}
+                  disabled={!!cloud && prefs.organizer === undefined}
                 />
-              </div>
-              {filter === "all" && !query.trim() && visible.length === entries.length && (
-                <TodayWatch
-                  minutes={prefs.minutes}
-                  board={board}
-                  index={index}
-                  today={today}
-                  busy={busy}
-                  pending={pending}
-                  plus={plus}
-                  openLinks={(entry) => setDialog({ type: "journal", entry, links: true })}
-                />
-              )}
-              <nav className="mobile-groups" aria-label="移动端片单状态">
-                {groupButtons}
-              </nav>
-              <section aria-label="片单">
-                <div className="collection-toolbar">
-                  <h2>
-                    <ListVideo size={21} />
-                    {groups[filter]} <small>{visible.length}</small>
-                  </h2>
-                  <div className="filter-tools">
-                    <label className="search-box">
-                      <Search size={16} />
-                      <input
-                        aria-label="搜索片单"
-                        placeholder="搜索片单"
-                        value={query}
-                        onChange={(e) => setQuery(e.target.value)}
-                      />
-                      {query && (
-                        <button aria-label="清空搜索" onClick={() => setQuery("")}>
-                          <X size={14} />
-                        </button>
-                      )}
-                    </label>
-                    <select aria-label="片单排序" value={sort} onChange={(e) => setSort(e.target.value)}>
-                      <option value="recent">最近观看</option>
-                      <option value="added">最近添加</option>
-                      <option value="title">名称排序</option>
-                      <option value="premiere">开播日期</option>
-                      <option value="rating">个人评分</option>
-                      <option value="debt">欠番最多</option>
-                    </select>
-                  </div>
-                </div>
-                <LibraryFacets
-                  value={facets}
-                  change={setFacets}
-                  entries={entries}
-                  tags={index.tags}
-                  clear={clearFilters}
-                />
-                {visible.length ? (
-                  <WindowedGrid
-                    count={visible.length}
-                    key={JSON.stringify([filter, facets, sort, query])}
-                  >
-                    {(i) => {
-                      const e = visible[i];
-                      return (
-                        <EntryCard
-                          key={e.id}
-                          entry={e}
-                          index={index}
-                          today={today}
-                          onOpen={() => openJournal(e)}
-                          onDetails={() => setDialog({ type: "episodes", entry: e })}
-                          onProgress={() =>
-                            record({
-                              entry: e,
-                              mode:
-                                e.total_episodes && e.watched_episodes >= e.total_episodes
-                                  ? "history"
-                                  : "advance",
-                            })
-                          }
-                          pending={!!pending[e.id]}
-                          busy={busy.has(e.id)}
-                          onEdit={() => setDialog({ type: "edit", entry: e })}
-                          onPlus={() => void plus(e)}
-                        />
-                      );
-                    }}
-                  </WindowedGrid>
-                ) : (
-                  <div className="empty">
-                    <div className="empty-icon">
-                      {entries.length ? <FolderOpen size={31} /> : <Clapperboard size={32} />}
-                    </div>
-                    <h3>{entries.length ? "没有匹配的番剧" : "片单还是空的"}</h3>
+              </>
+            ) : (
+              <>
+                <section className="hero">
+                  <div className="hero-copy">
+                    <h1>我的片单</h1>
                     <p>
-                      {entries.length
-                        ? "可以调整分组、关键词或组合筛选。"
-                        : "导入一部想看的番剧，或手动记录你的第一部。"}
+                      {counts.all} 部番剧 <span>·</span> {counts.watching} 部在看
                     </p>
-                    <button
-                      className="btn neutral"
-                      onClick={() => (entries.length ? clearFilters() : setDialog({ type: "import" }))}
-                    >
-                      {entries.length ? "查看全部番剧" : "导入第一部番剧"}
-                    </button>
+                    <div className="actions">
+                      <button
+                        className="btn hero-primary"
+                        onClick={() => setDialog({ type: "import" })}
+                      >
+                        <Download size={17} />从 Bangumi 导入
+                      </button>
+                      <button
+                        className="btn hero-secondary"
+                        onClick={() => setDialog({ type: "new" })}
+                      >
+                        <Plus size={17} />
+                        手动添加
+                      </button>
+                    </div>
                   </div>
+                </section>
+                <div className="mobile-add-actions">
+                  <button className="btn primary" onClick={() => setDialog({ type: "import" })}>
+                    <Download size={16} />从 Bangumi 导入
+                  </button>
+                  <button className="btn neutral" onClick={() => setDialog({ type: "new" })}>
+                    <Plus size={16} />
+                    手动添加
+                  </button>
+                </div>
+                <div className="shelf-tools" role="group" aria-label="探索与追番">
+                  <button type="button" onClick={() => setDialog({ type: "discover" })}>
+                    <Compass size={18} />
+                    新番探索
+                  </button>
+                  <button type="button" onClick={() => setDialog({ type: "series" })}>
+                    <Layers3 size={18} />
+                    我的系列
+                  </button>
+                  <Notifications
+                    board={board}
+                    entries={entries}
+                    index={index}
+                    today={today}
+                    openEntry={openEntry}
+                    value={organizer.reminders}
+                    save={(reminders) => saveOrganizer({ ...organizer, reminders })}
+                    disabled={prefsDisabled}
+                  />
+                </div>
+                {filter === "all" && !query.trim() && visible.length === entries.length && (
+                  <TodayWatch
+                    minutes={prefs.minutes}
+                    board={board}
+                    index={index}
+                    today={today}
+                    busy={busy}
+                    pending={pending}
+                    plus={plus}
+                    openLinks={(entry) => setDialog({ type: "journal", entry, links: true })}
+                  />
                 )}
-              </section>
-            </>
-          )}
+                <nav className="mobile-groups" aria-label="移动端片单状态">
+                  {groupButtons}
+                </nav>
+                <section aria-label="片单">
+                  <div className="collection-toolbar">
+                    <h2>
+                      <ListVideo size={21} />
+                      {groups[filter]} <small>{visible.length}</small>
+                    </h2>
+                    <div className="filter-tools">
+                      <label className="search-box">
+                        <Search size={16} />
+                        <input
+                          aria-label="搜索片单"
+                          placeholder="搜索片单"
+                          value={query}
+                          onChange={(e) => setQuery(e.target.value)}
+                        />
+                        {query && (
+                          <button aria-label="清空搜索" onClick={() => setQuery("")}>
+                            <X size={14} />
+                          </button>
+                        )}
+                      </label>
+                      <select
+                        aria-label="片单排序"
+                        value={sort}
+                        onChange={(e) => setSort(e.target.value)}
+                      >
+                        <option value="recent">最近观看</option>
+                        <option value="added">最近添加</option>
+                        <option value="title">名称排序</option>
+                        <option value="premiere">开播日期</option>
+                        <option value="rating">个人评分</option>
+                        <option value="debt">欠番最多</option>
+                      </select>
+                    </div>
+                  </div>
+                  <LibraryFacets
+                    value={facets}
+                    change={setFacets}
+                    entries={entries}
+                    tags={index.tags}
+                    clear={clearFilters}
+                  />
+                  {visible.length ? (
+                    <WindowedGrid
+                      count={visible.length}
+                      key={JSON.stringify([filter, facets, sort, query])}
+                    >
+                      {(i) => {
+                        const e = visible[i];
+                        return (
+                          <EntryCard
+                            key={e.id}
+                            entry={e}
+                            index={index}
+                            today={today}
+                            onOpen={() => openJournal(e)}
+                            onDetails={() => setDialog({ type: "episodes", entry: e })}
+                            onProgress={() =>
+                              record({
+                                entry: e,
+                                mode:
+                                  e.total_episodes && e.watched_episodes >= e.total_episodes
+                                    ? "history"
+                                    : "advance",
+                              })
+                            }
+                            pending={!!pending[e.id]}
+                            busy={busy.has(e.id)}
+                            onEdit={() => setDialog({ type: "edit", entry: e })}
+                            onPlus={() => void plus(e)}
+                          />
+                        );
+                      }}
+                    </WindowedGrid>
+                  ) : (
+                    <div className="empty">
+                      <div className="empty-icon">
+                        {entries.length ? <FolderOpen size={31} /> : <Clapperboard size={32} />}
+                      </div>
+                      <h3>{entries.length ? "没有匹配的番剧" : "片单还是空的"}</h3>
+                      <p>
+                        {entries.length
+                          ? "可以调整分组、关键词或组合筛选。"
+                          : "导入一部想看的番剧，或手动记录你的第一部。"}
+                      </p>
+                      <button
+                        className="btn neutral"
+                        onClick={() =>
+                          entries.length ? clearFilters() : setDialog({ type: "import" })
+                        }
+                      >
+                        {entries.length ? "查看全部番剧" : "导入第一部番剧"}
+                      </button>
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
+          </div>
         </main>
       </div>
-      <WorkspaceNav
-        view={view}
-        guest={guest}
-        mobile
-        onCurrent={() => {
-          clearFilters();
-          window.scrollTo({ top: 0 });
-        }}
-      />
+      <WorkspaceNav view={view} guest={guest} mobile onCurrent={home} />
       {notice && !dialog && (
         <div className="toast" role="status">
           <Check size={16} />
@@ -675,7 +756,9 @@ export function Library({
               className="undo-action"
               type="button"
               onClick={() => {
-                document.querySelector(".sync-notice.conflict")?.scrollIntoView({ block: "center" });
+                document
+                  .querySelector(".sync-notice.conflict")
+                  ?.scrollIntoView({ block: "center" });
                 setNotice(null);
               }}
             >
@@ -691,10 +774,15 @@ export function Library({
             </button>
           )}
           {notice.review?.watch_status === "completed" && notice.review.bangumi_id && (
-            <button className="undo-action" onClick={() => {
-              setDialog({ type: "series", entry: notice.review });
-              setNotice(null);
-            }}>找续作</button>
+            <button
+              className="undo-action"
+              onClick={() => {
+                setDialog({ type: "series", entry: notice.review });
+                setNotice(null);
+              }}
+            >
+              找续作
+            </button>
           )}
           {notice.undo && (
             <button
@@ -724,7 +812,7 @@ export function Library({
           close={() => setDialog(null)}
           openEntry={openEntry}
           value={organizer.series}
-          save={series => saveOrganizer({ ...organizer, series })}
+          save={(series) => saveOrganizer({ ...organizer, series })}
           disabled={prefsDisabled}
         />
       )}
@@ -853,7 +941,11 @@ function EntryCard({
   const debt = airedCount(e, episodes, today);
   const tags = index.tags.filter((t) => index.assignments[e.id]?.includes(t.id));
   const firstLink = index.links[e.id]?.find((l) => playableUrl(l.url));
-  const meta = [e.platform, e.premiere_date?.slice(0, 4), airLabels[scheduleState(e, episodes, today)]]
+  const meta = [
+    e.platform,
+    e.premiere_date?.slice(0, 4),
+    airLabels[scheduleState(e, episodes, today)],
+  ]
     .filter(Boolean)
     .join(" · ");
   return (

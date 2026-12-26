@@ -1,8 +1,9 @@
+import { applyBook, parseBooks, type Book, type BookAction } from "./reading.ts";
 import { AppError, record } from "./library.ts";
 import { parseSeries, type SeriesGroup } from "./series.ts";
 import { defaultReminders, parseReminders, type ReminderPreferences } from "./notifications.ts";
 
-export type Organizer = { series: SeriesGroup[]; reminders: ReminderPreferences };
+export type Organizer = { books?: Book[]; series: SeriesGroup[]; reminders: ReminderPreferences };
 export type Preferences = {
   minutes: number;
   settingsVersion: number | null;
@@ -14,14 +15,20 @@ export const emptyOrganizer = (): Organizer => ({ series: [], reminders: default
 export function parseOrganizer(raw: unknown): Organizer {
   const data = record(raw);
   if (
-    Object.keys(data).length !== 2 ||
+    Object.keys(data).some((k) => !["series", "reminders", "books"].includes(k)) ||
     !Object.hasOwn(data, "series") ||
     !Object.hasOwn(data, "reminders")
   )
     throw new AppError(422, "系列或通知设置格式不正确");
-  const next = { series: parseSeries(data.series), reminders: parseReminders(data.reminders) };
-  if (new TextEncoder().encode(JSON.stringify(next)).length > 950000)
-    throw new AppError(422, "设置过大，请减少系列或已读记录");
+  const next: Organizer = {
+    ...(data.books !== undefined ? { books: parseBooks(data.books) } : {}),
+    series: parseSeries(data.series),
+    reminders: parseReminders(data.reminders),
+  };
+  if (
+    new TextEncoder().encode(JSON.stringify(next)).length > (next.books?.length ? 880000 : 950000)
+  )
+    throw new AppError(422, "书架和设置已接近容量上限，请先导出备份，再精简笔记或收藏");
   return next;
 }
 
@@ -30,6 +37,13 @@ export function parseOrganizer(raw: unknown): Organizer {
 export function mapOrganizer(value: Organizer, ids: ReadonlyMap<string, string>): Organizer {
   const mapIds = (list: string[]) => list.flatMap((id) => ids.get(id) ?? []);
   return {
+    ...(value.books
+      ? {
+          books: value.books.map((b) =>
+            b.animeId ? { ...b, animeId: ids.get(b.animeId) ?? null } : b,
+          ),
+        }
+      : {}),
     series: value.series.map((group) => ({ ...group, entryIds: mapIds(group.entryIds) })),
     reminders: {
       ...value.reminders,
@@ -40,4 +54,10 @@ export function mapOrganizer(value: Organizer, ids: ReadonlyMap<string, string>)
       }),
     },
   };
+}
+export function updateReading(value: Organizer | null | undefined, action: BookAction) {
+  const organizer = value ?? emptyOrganizer();
+  const books = applyBook(organizer.books ?? [], action);
+  if (books === organizer.books) return organizer;
+  return parseOrganizer({ ...organizer, books });
 }

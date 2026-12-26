@@ -1,3 +1,5 @@
+import type { Book } from "./reading.ts";
+import type { WatchEvent } from "./journal.ts";
 import { AppError, integer, watchLabels, type Entry, type WatchStatus } from "./library.ts";
 
 import type { DurationRow } from "./duration.ts";
@@ -8,6 +10,8 @@ type StatEntry = Pick<
 >;
 export type Distribution = { name: string; count: number }[];
 export type DashboardData = {
+  books?: Book[];
+  events?: WatchEvent[];
   stats: ReturnType<typeof summarize>;
   ranking: DurationRow[];
   minutes: number;

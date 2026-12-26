@@ -308,6 +308,12 @@ export function planRestore(
           }
           if (r.organizer) r.organizer = mapOrganizer(r.organizer as Organizer, parents);
           else if (match && !Object.hasOwn(source, "organizer")) r.organizer = match.organizer ?? null;
+          // Backups created before books were introduced must never erase the shelf.
+          const current = match?.organizer as Organizer | null;
+          const incoming = r.organizer as Organizer | null;
+          if (current?.books && !incoming?.books) {
+            r.organizer = parseOrganizer({ ...(incoming ?? current), books: current.books });
+          }
         }
         if (!match) {
           changes[table].push(r);

@@ -13,7 +13,11 @@ const nothing = () => undefined;
 const idle = () => nothing;
 export function useCloudState() {
   const cloud = useCloud();
-  return useSyncExternalStore(cloud?.engine.subscribe ?? idle, cloud?.engine.get ?? nothing, nothing);
+  return useSyncExternalStore(
+    cloud?.engine.subscribe ?? idle,
+    cloud?.engine.get ?? nothing,
+    nothing,
+  );
 }
 export function useNav() {
   const cloud = useCloud();
@@ -44,13 +48,16 @@ export function SyncNotice() {
   if (failed) {
     const { action: a } = failed;
     const entry = state.data.shelf.entries.find((e) => e.id === a.entryId);
+    const reading = a.kind === "reading";
     const notes = a.kind === "note";
     const group = state.pending.filter(
       (p) =>
         p.failure &&
         (notes
           ? p.action.kind === "note" && p.action.noteId === a.noteId
-          : p.action.kind !== "note" && p.action.entryId === a.entryId),
+          : p.action.kind !== "note" &&
+            (p.action.kind === "reading") === reading &&
+            p.action.entryId === a.entryId),
     );
     const last = group[group.length - 1].action;
     const dismiss = async () => {
@@ -66,17 +73,35 @@ export function SyncNotice() {
       <section className="sync-notice conflict" role="alert">
         <div>
           <strong>
-            {entry ? "《" + title(entry) + "》" : "这部番剧"}有 {group.length} 项修改未同步
+            {reading
+              ? a.book
+                ? "《" + a.book.title + "》"
+                : "书架"
+              : entry
+                ? "《" + title(entry) + "》"
+                : "这部番剧"}
+            有 {group.length} 项修改未同步
           </strong>
           <p>
             {failed.failure}。
             {state.busy
               ? "正在核对云端记录。"
-              : entry && !notes
+              : entry && !reading && !notes
                 ? "上次同步时已看 " + entry.watched_episodes + " 集。"
                 : ""}
             本机修改已暂停，未覆盖云端。
           </p>
+          {last.kind === "reading" && last.book && (
+            <details>
+              <summary>查看本机阅读记录，放弃前可复制</summary>
+              <textarea
+                aria-label="本机阅读记录"
+                readOnly
+                value={JSON.stringify(last.book, null, 2)}
+                onFocus={(e) => e.target.select()}
+              />
+            </details>
+          )}
           {last.kind === "note" && last.body && (
             <details>
               <summary>查看本机笔记，放弃前可复制</summary>
@@ -112,7 +137,11 @@ export function SyncNotice() {
             : ""}
       </span>
       {!state.offline && state.error && (
-        <button className="text-button" disabled={state.busy} onClick={() => cloud.engine.refresh()}>
+        <button
+          className="text-button"
+          disabled={state.busy}
+          onClick={() => cloud.engine.refresh()}
+        >
           重新同步
         </button>
       )}

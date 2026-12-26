@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { WorkspaceFrame } from "@/components/workspace-frame";
+import { RoomSettings } from "./media-room";
 import { AppearanceSettings } from "@/components/appearance-controls";
 import { message, request } from "@/lib/client";
 import { leaveGuest, preferGuest } from "@/lib/guest-mode";
@@ -109,6 +110,7 @@ export function GuestSettings() {
           </button>
         </section>
         <AppearanceSettings />
+        <RoomSettings />
         <BackupPanel exportLocal={exportGuestFile} />
         <About />
         <InstallApp />
