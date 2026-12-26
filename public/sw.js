@@ -1,11 +1,17 @@
-// Only the eight static public documents, immutable build assets and approved
-// public covers may use Cache Storage. Private data lives in IndexedDB.
+// Only public shells, build assets, named illustrations and approved covers
+// may use Cache Storage. Private data lives in IndexedDB.
 const prefix = "bangumi-journal-shell-";
-const version = "1.3.0";
+const version = "1.3.1";
 const cacheName = prefix + version;
 const covers = "bangumi-journal-covers-v1";
 const fallback = "/offline.html";
 const artwork = "/art/login-station.webp";
+const banners = new Set([
+  "/art/cherry-street.webp",
+  "/art/coastal-train.webp",
+  "/art/starlit-lake.webp",
+  "/art/ginkgo-avenue.webp",
+]);
 const pages = new Set([
   "/library",
   "/calendar",
@@ -82,10 +88,14 @@ self.addEventListener("message", (event) => {
   const port = event.ports?.[0];
   if (event.data?.type === "version") {
     port?.postMessage({ version });
+    // The app checks the version at startup and on controllerchange. Warm
+    // optional art after activation and retry missing files on the next visit.
+    if (pages.has(source.pathname)) event.waitUntil(warmBanners());
     return;
   }
   if (!pages.has(source.pathname)) return;
   if (event.data?.type === "refresh-shell") {
+    event.waitUntil(warmBanners());
     event.waitUntil(
       (async () => {
         await prepare(await caches.open(cacheName));
@@ -116,6 +126,34 @@ self.addEventListener("message", (event) => {
     );
   }
 });
+
+async function banner(path, preload = false) {
+  const cache = await caches.open(cacheName);
+  const hit = await cache.match(path);
+  if (hit) return hit;
+  const response = await fetch(path, {
+    ...anonymous,
+    priority: preload ? "low" : "auto",
+  }).catch(() => null);
+  if (
+    response?.status === 200 &&
+    /^image\/webp\b/i.test(response.headers.get("Content-Type") || "") &&
+    !/private|no-store/i.test(response.headers.get("Cache-Control") || "")
+  ) {
+    await cache.put(path, response.clone()).catch(() => {});
+    return response;
+  }
+  // A failed fetch must never cache the fallback under the requested theme.
+  return (await cache.match(artwork)) || Response.error();
+}
+
+let warming;
+function warmBanners() {
+  warming ??= Promise.allSettled([...banners].map((path) => banner(path, true))).finally(() => {
+    warming = undefined;
+  });
+  return warming;
+}
 
 async function publicAsset(path, req) {
   const cache = await caches.open(cacheName);
@@ -164,7 +202,9 @@ self.addEventListener("fetch", (event) => {
   )
     return;
   if (req.mode !== "navigate") {
-    if (assetPath(url) || (!url.search && url.pathname === artwork))
+    if (!url.search && banners.has(url.pathname))
+      event.respondWith(banner(url.pathname));
+    else if (assetPath(url) || (!url.search && url.pathname === artwork))
       event.respondWith(publicAsset(url.pathname, req));
     return;
   }

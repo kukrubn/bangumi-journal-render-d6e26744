@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { PwaProvider } from "@/features/pwa-install";
+import { AppearanceProvider } from "@/components/appearance-provider";
+import { appearanceBoot } from "@/lib/appearance";
 import "./globals.css";
+import "./appearance.css";
 import "./journal.css";
 import "./dashboard.css";
 export const metadata: Metadata = {
@@ -15,7 +18,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="zh-CN" suppressHydrationWarning>
       <body>
-        <PwaProvider>{children}</PwaProvider>
+        <script dangerouslySetInnerHTML={{ __html: appearanceBoot }} />
+        <AppearanceProvider>
+          <PwaProvider>{children}</PwaProvider>
+        </AppearanceProvider>
       </body>
     </html>
   );

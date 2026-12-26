@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { WorkspaceFrame } from "@/components/workspace-frame";
+import { AppearanceSettings } from "@/components/appearance-controls";
 import { shanghaiDay } from "@/lib/domain/library";
 import { summarize } from "@/lib/domain/dashboard";
 import { rankDurations } from "@/lib/domain/duration";
@@ -69,6 +70,7 @@ function Settings({ owner }: { owner: Identity }) {
           切换到本机片单
         </a>
       </section>
+      <AppearanceSettings />
       {owner.admin && !state.offline && <InvitePanel />}
       {canWrite ? (
         <>

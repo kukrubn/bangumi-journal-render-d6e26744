@@ -285,6 +285,11 @@ export async function checkBrowserSync(
     await see(desktop, "已删除番剧");
     await see(desktop, "已同步");
     assert.equal((await api(desktop, "library")).entries.length, 1);
+    const { checkThemes } = await import("./theme-browser.fixture.mts");
+    const themes = await open(390);
+    await themes.goto(url + "/guest");
+    await checkThemes(themes);
+    await themes.close();
     const { checkSeries } = await import("./series-browser.fixture.mts");
     const { checkDiscovery } = await import("./discovery-browser.fixture.mts");
     const { checkToday } = await import("./today-browser.fixture.mts");
