@@ -9,7 +9,7 @@ import { Identity } from "@/features/account-panel";
 import { leaveGuest } from "@/lib/guest-mode";
 
 const pages = [
-  { view: "library", name: "我的片单", short: "片单", icon: Archive },
+  { view: "library", name: "兴趣空间", short: "首页", icon: Archive },
   { view: "calendar", name: "追番日历", short: "日历", icon: CalendarDays },
   { view: "dashboard", name: "统计看板", short: "看板", icon: ChartColumn },
   { view: "settings", name: "设置与数据", short: "设置", icon: Settings },

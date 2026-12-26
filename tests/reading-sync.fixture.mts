@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import type { Page } from "playwright-core";
+import type { Reply } from "../src/lib/domain/shelf-sync.ts";
+
+// Two independent browser contexts signed into the same temporary member.
+// Run before the phone logs out and switches to the administrator.
+export async function checkReadingSync(desktop: Page, mobile: Page, admin: Page) {
+  const { origin, hostname } = new URL(mobile.url());
+  assert.equal(hostname, "127.0.0.1");
+  assert(desktop.url() === "about:blank" || new URL(desktop.url()).origin === origin);
+  assert.notEqual(desktop.context(), mobile.context());
+  const name = "月台两端";
+  const library = origin + "/library";
+  const full = async (page: Page) => {
+    const response = await page.request.get(origin + "/api/library/sync");
+    assert.equal(response.status(), 200);
+    const { owner, delta } = (await response.json()) as Reply;
+    assert.equal(delta.kind, "full");
+    return { uid: owner.uid, shelf: delta, books: delta.organizer?.books ?? [] };
+  };
+  const initial = await full(desktop);
+  assert.equal((await full(mobile)).uid, initial.uid);
+  assert.equal(initial.books.length, 0);
+  const button = (p: Page, label: string) =>
+    p.getByRole("button", { name: label, exact: true }).filter({ visible: true }).first();
+  const status = (p: Page, label = "已同步") =>
+    p.locator(".sync-label:visible").filter({ hasText: label }).waitFor();
+  const progress = (p: Page, chapter: number) =>
+    p
+      .getByRole("article", { name, exact: true })
+      .locator('progress[value="' + chapter + '"]')
+      .waitFor();
+  const editor = desktop.getByRole("dialog");
+  const field = (key: string) => editor.locator('[name="' + key + '"]');
+  const save = async (label: string) => {
+    await editor.getByRole("button", { name: label, exact: true }).click();
+    await editor.waitFor({ state: "hidden" });
+    await status(desktop);
+  };
+  const goToNovels = async (p: Page) => {
+    // Navigating to a new fragment on an existing document alone may not reload its data.
+    await p.goto(library + "#novel");
+    await p.reload();
+    await p.locator(".reading-novel:visible").waitFor();
+    await status(p);
+  };
+
+  await goToNovels(desktop);
+  await button(desktop, "手动添加").click();
+  await field("title").fill(name);
+  await field("chapter").fill("2");
+  await field("totalChapters").fill("20");
+  await save("保存小说");
+  await progress(desktop, 2);
+
+  // An older client sends only series and reminders. Its save cannot clear books.
+  const created = await full(desktop);
+  const other = await full(admin);
+  assert.notEqual(other.uid, created.uid);
+  assert.equal(other.books.length, 0);
+  const legacySave = (version: number | null) =>
+    desktop.request.patch(origin + "/api/library/organizer", {
+      headers: { "X-Journal-Owner": created.uid },
+      data: {
+        version,
+        organizer: {
+          series: created.shelf.organizer!.series,
+          reminders: created.shelf.organizer!.reminders,
+        },
+      },
+    });
+  assert.equal((await legacySave(initial.shelf.settingsVersion)).status(), 409);
+  assert.equal((await legacySave(created.shelf.settingsVersion)).status(), 200);
+  assert.deepEqual((await full(desktop)).books, created.books);
+  await goToNovels(mobile);
+  await progress(mobile, 2);
+  await mobile.waitForFunction(() => !!navigator.serviceWorker.controller);
+
+  // Local acknowledgements must survive a process-equivalent reload even with no network.
+  const advanceOffline = async (chapter: number) => {
+    await mobile.context().setOffline(true);
+    await status(mobile, "离线浏览");
+    await button(mobile, name + " +1章").click();
+    await progress(mobile, chapter);
+    await status(mobile, "离线 · 1 项待传");
+  };
+  try {
+    await advanceOffline(3);
+    const offline = await mobile.reload();
+    assert(offline?.fromServiceWorker());
+    await progress(mobile, 3);
+    await status(mobile, "离线 · 1 项待传");
+    assert.equal((await full(desktop)).books[0].chapter, 2);
+    await mobile.context().setOffline(false);
+    await status(mobile);
+    await desktop.reload();
+    await progress(desktop, 3);
+    await status(desktop);
+    const synced = (await full(desktop)).books[0];
+    assert.equal(synced.chapter, 3);
+    assert.equal(
+      synced.events.reduce((n, e) => n + e.chapters, 0),
+      1,
+    );
+
+    // Both edits originate from chapter 3. The stale outbox item may be inspected,
+    // but it must not replace the newer chapter and its associated reading history.
+    await advanceOffline(4);
+    await button(desktop, "记进度 " + name).click();
+    await field("chapter").fill("9");
+    await field("words").fill("2200");
+    await save("保存进度");
+    await progress(desktop, 9);
+    const latest = (await full(desktop)).books[0];
+    assert.equal(latest.chapter, 9);
+    assert.equal(latest.words, 2200);
+    assert.equal(
+      latest.events.reduce((n, e) => n + e.chapters, 0),
+      7,
+    );
+    assert.notEqual(synced.revision, latest.revision);
+
+    await mobile.context().setOffline(false);
+    await status(mobile, "同步冲突");
+    const notice = mobile.locator(".sync-notice.conflict:visible");
+    await notice.locator("summary").click();
+    const local = JSON.parse(await notice.getByLabel("本机阅读记录").inputValue());
+    assert.equal(local.id, latest.id);
+    assert.equal(local.chapter, 4);
+    await progress(mobile, 9);
+    assert.deepEqual((await full(desktop)).books, [latest]);
+    mobile.once("dialog", (d) => void d.accept());
+    await button(mobile, "保留云端记录").click();
+    await status(mobile);
+    await mobile.reload();
+    await progress(mobile, 9);
+    await status(mobile);
+    assert.deepEqual((await full(mobile)).books, [latest]);
+
+    await button(desktop, "编辑 " + name).click();
+    await editor.getByRole("button", { name: "删除", exact: true }).click();
+    await save("确认删除");
+    await mobile.reload();
+    await mobile.locator(".reading-novel .reading-empty:visible").waitFor();
+    await status(mobile);
+    const after = await full(mobile);
+    assert.deepEqual(after.books, []);
+    assert.deepEqual(after.shelf.entries, initial.shelf.entries);
+    assert.deepEqual(after.shelf.organizer?.series, initial.shelf.organizer?.series);
+    assert.deepEqual(after.shelf.organizer?.reminders, initial.shelf.organizer?.reminders);
+  } finally {
+    await mobile.context().setOffline(false);
+  }
+  for (const p of [desktop, mobile]) {
+    await p
+      .locator(".media-tabs:visible")
+      .getByRole("button", { name: "番剧", exact: true })
+      .click();
+    await p.waitForURL(library + "#anime");
+  }
+}

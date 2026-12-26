@@ -1,3 +1,5 @@
+import { parseBook, type BookAction } from "./reading.ts";
+import { updateReading } from "./organizer.ts";
 import {
   AppError,
   integer,
@@ -35,32 +37,37 @@ export type Patch = Partial<
 export type Delta =
   | { kind: "same"; cursor: string }
   | ({ kind: "full" } & Shelf)
-  | ({ kind: "delta"; patch: Patch } & Pick<Shelf, "cursor" | "minutes" | "settingsVersion" | "organizer">);
+  | ({ kind: "delta"; patch: Patch } & Pick<
+      Shelf,
+      "cursor" | "minutes" | "settingsVersion" | "organizer"
+    >);
 
 type Envelope = { id: string; entryId: string; at: string };
 type NoteFields = Pick<Note, "body" | "episode_number" | "position_seconds">;
 export type ProgressSnapshot = Pick<Entry, "watch_status" | "watched_episodes" | "last_watched_at">;
-export type Action = Envelope &
-  (
-    | { kind: "progress"; version: number }
-    | { kind: "undo"; version: number; requestId: string; before?: ProgressSnapshot }
-    | {
-        kind: "history";
-        first: number;
-        last: number;
-        mode: "advance" | "history" | "correct";
-        eventId: string | null;
-        day: string;
-        version: number;
-      }
-    | { kind: "complete"; version: number; rating: number | null }
-    | ({
-        kind: "note";
-        method: "POST" | "PATCH" | "DELETE";
-        noteId: string;
-        version: number | null;
-      } & NoteFields)
-  );
+export type Action =
+  | BookAction
+  | (Envelope &
+      (
+        | { kind: "progress"; version: number }
+        | { kind: "undo"; version: number; requestId: string; before?: ProgressSnapshot }
+        | {
+            kind: "history";
+            first: number;
+            last: number;
+            mode: "advance" | "history" | "correct";
+            eventId: string | null;
+            day: string;
+            version: number;
+          }
+        | { kind: "complete"; version: number; rating: number | null }
+        | ({
+            kind: "note";
+            method: "POST" | "PATCH" | "DELETE";
+            noteId: string;
+            version: number | null;
+          } & NoteFields)
+      ));
 export type Pending = { action: Action; failure?: string };
 export type Reply = { owner: Identity; delta: Delta; scope: string; ack?: string };
 export const scopeCookie = "journal_shelf";
@@ -86,10 +93,28 @@ export function cleanAction(input: unknown, now = Date.now()): Action {
     throw new AppError(422, "请检查设备日期与时间");
   const envelope = { id: uuid(p.id), entryId: uuid(p.entryId), at: new Date(at).toISOString() };
   switch (p.kind) {
+    case "reading": {
+      const book = p.book === null ? null : parseBook(p.book);
+      const expected = p.expected === null ? null : uuid(p.expected);
+      if (
+        (!expected && !book) ||
+        (book &&
+          (book.id !== envelope.entryId ||
+            book.revision !== envelope.id ||
+            book.updatedAt !== envelope.at))
+      )
+        throw new AppError(422, "书籍版本不正确");
+      return { ...envelope, kind: p.kind, book, expected };
+    }
     case "progress":
       return { ...envelope, kind: p.kind, version: version(p.version) };
     case "undo":
-      return { ...envelope, kind: p.kind, version: version(p.version), requestId: uuid(p.requestId) };
+      return {
+        ...envelope,
+        kind: p.kind,
+        version: version(p.version),
+        requestId: uuid(p.requestId),
+      };
     case "history": {
       const range = watchRange(p, shanghaiDay(new Date(now)));
       return {
@@ -116,7 +141,13 @@ export function cleanAction(input: unknown, now = Date.now()): Action {
         noteId: uuid(p.noteId),
       };
       if (p.method === "DELETE")
-        return { ...base, method: p.method, body: null, episode_number: null, position_seconds: null };
+        return {
+          ...base,
+          method: p.method,
+          body: null,
+          episode_number: null,
+          position_seconds: null,
+        };
       const body = optionalText(p.body),
         episode_number = integer(p.episode_number, 1, 2147483647, "集数"),
         position_seconds = integer(p.position_seconds, 0, 2147483647, "时间点");
@@ -183,6 +214,7 @@ export const finished = (row: Entry) =>
   row.watched_episodes === row.total_episodes &&
   row.watch_status !== "completed";
 export function predict(shelf: Shelf, a: Action) {
+  if (a.kind === "reading") throw new AppError(422, "请使用书架操作");
   const entry = shelf.entries.find((e) => e.id === a.entryId);
   if (!entry) throw new AppError(404, "番剧已移出片单");
   const stale = () => new AppError(409, "另一端已经修改记录，请核对云端进度");
@@ -218,7 +250,9 @@ export function predict(shelf: Shelf, a: Action) {
     case "history": {
       const old = events();
       const moment =
-        a.day === shanghaiDay(new Date(a.at)) ? a.at : new Date(a.day + "T12:00:00+08:00").toISOString();
+        a.day === shanghaiDay(new Date(a.at))
+          ? a.at
+          : new Date(a.day + "T12:00:00+08:00").toISOString();
       affected = 0;
       if (a.mode === "correct") {
         const i = old.findIndex((e) => e.id === a.eventId && e.episode_number === a.first);
@@ -229,7 +263,8 @@ export function predict(shelf: Shelf, a: Action) {
           affected = 1;
           if (prev === entry.last_watched_at)
             row.last_watched_at = old.reduce(
-              (latest, e) => (Date.parse(e.watched_at) > Date.parse(latest) ? e.watched_at : latest),
+              (latest, e) =>
+                Date.parse(e.watched_at) > Date.parse(latest) ? e.watched_at : latest,
               moment,
             );
         }
@@ -237,7 +272,8 @@ export function predict(shelf: Shelf, a: Action) {
         if (a.mode === "advance") {
           if (a.first !== entry.watched_episodes + 1) throw stale();
           advance(a.last, moment);
-        } else if (a.last > entry.watched_episodes) throw new AppError(422, "只能补录已经看过的集数");
+        } else if (a.last > entry.watched_episodes)
+          throw new AppError(422, "只能补录已经看过的集数");
         const seen = new Set(old.map((e) => e.episode_number));
         for (let n = a.first; n <= a.last; n++) {
           if (a.mode === "history" && seen.has(n)) continue;
@@ -276,7 +312,8 @@ export function predict(shelf: Shelf, a: Action) {
         episode_number: a.episode_number,
         position_seconds: a.position_seconds,
       };
-      if (a.method === "POST") rows.unshift({ ...note, id: a.noteId, created_at: a.at, version: 1 });
+      if (a.method === "POST")
+        rows.unshift({ ...note, id: a.noteId, created_at: a.at, version: 1 });
       else if (a.method === "DELETE") rows.splice(i, 1);
       else rows[i] = { ...rows[i], ...note, version: rows[i].version + 1 };
       patch = { notes: { [id]: rows } };
@@ -302,11 +339,19 @@ export function projectShelf(base: Shelf, pending: Pending[]) {
   let result = base;
   const blocked = new Set<string>();
   for (const { action: a, failure } of pending) {
-    const key = a.kind === "note" ? "n:" + a.noteId : "e:" + a.entryId;
+    const key =
+      a.kind === "reading"
+        ? "b:" + a.entryId
+        : a.kind === "note"
+          ? "n:" + a.noteId
+          : "e:" + a.entryId;
     if (failure) blocked.add(key);
     if (blocked.has(key)) continue;
     try {
-      result = predict(result, a).shelf;
+      result =
+        a.kind === "reading"
+          ? { ...result, organizer: updateReading(result.organizer, a) }
+          : predict(result, a).shelf;
     } catch {
       blocked.add(key);
     }

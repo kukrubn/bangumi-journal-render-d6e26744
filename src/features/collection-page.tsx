@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { WorkspaceFrame } from "@/components/workspace-frame";
+import { RoomSettings } from "./media-room";
 import { AppearanceSettings } from "@/components/appearance-controls";
 import { shanghaiDay } from "@/lib/domain/library";
 import { summarize } from "@/lib/domain/dashboard";
@@ -32,7 +33,7 @@ import { About } from "./web-update";
 import "@/app/settings/settings.css";
 
 const labels = {
-  library: "我的片单",
+  library: "兴趣空间",
   calendar: "追番日历",
   dashboard: "统计看板",
   settings: "设置与数据",
@@ -42,6 +43,8 @@ function Statistics({ shelf }: { shelf: Shelf }) {
   const data = useMemo(
     () => ({
       stats: summarize(shelf.entries),
+      books: shelf.organizer?.books ?? [],
+      events: shelf.index.watch_events ?? [],
       ranking: rankDurations(shelf.entries, shelf.index.episodes),
       minutes: shelf.minutes,
       version: shelf.settingsVersion,
@@ -71,6 +74,7 @@ function Settings({ owner }: { owner: Identity }) {
         </a>
       </section>
       <AppearanceSettings />
+      <RoomSettings />
       {owner.admin && !state.offline && <InvitePanel />}
       {canWrite ? (
         <>
@@ -184,7 +188,9 @@ export function CollectionPage({ view: initial }: { view: View }) {
             view={collection}
             ownerId={owner.uid}
             progressConflict={
-              state.pending.find((p) => p.failure && p.action.kind !== "note")?.action.entryId
+              state.pending.find(
+                (p) => p.failure && p.action.kind !== "note" && p.action.kind !== "reading",
+              )?.action.entryId
             }
             email={owner.email}
             pauseSchedule={

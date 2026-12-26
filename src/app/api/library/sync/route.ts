@@ -1,3 +1,4 @@
+import { saveReading } from "@/lib/server/reading";
 import { cookies } from "next/headers";
 import { AppError } from "@/lib/domain/library";
 import { cleanAction, cursorNumber, type Delta, type Reply } from "@/lib/domain/shelf-sync";
@@ -9,6 +10,7 @@ import {
   canManageInvites,
   databaseError,
   requireSession,
+  requireOwner,
   serverDb,
   usesJournalAccounts,
 } from "@/lib/supabase/server";
@@ -21,15 +23,18 @@ function sync(req: Request) {
     const cursor = cursorNumber(input ? input.cursor : params.get("cursor"));
     const action = input ? cleanAction(input.action) : null;
     const db = await serverDb(headers);
-    const actor = await requireSession(db);
+    const actor = action?.kind === "reading" ? await requireOwner(db) : await requireSession(db);
     checkOwnerHeader(req, actor.uid, !!action || cursor !== null);
+    if (action?.kind === "reading") await saveReading(actor, action);
     const siteAccount = usesJournalAccounts(actor);
     const database = siteAccount ? developerConfig()?.database : null;
     const [{ data, error }, details] = await Promise.all([
-      action
+      action && action.kind !== "reading"
         ? db.rpc("apply_shelf_action", { p_action: action as Json, p_since: cursor })
         : db.rpc("read_shelf_changes", { p_since: cursor }),
-      database && (params.has("profile") || cursor === null) ? profile(database, actor.uid) : undefined,
+      database && (params.has("profile") || cursor === null)
+        ? profile(database, actor.uid)
+        : undefined,
     ]);
     if (error?.code === "PJ409" && action?.kind === "undo")
       throw new AppError(409, "撤销已过期或观看进度已变化");

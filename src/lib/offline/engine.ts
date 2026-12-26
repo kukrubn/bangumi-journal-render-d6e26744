@@ -1,3 +1,5 @@
+import { updateReading } from "@/lib/domain/organizer";
+import type { BookAction } from "@/lib/domain/reading";
 import { message, request } from "@/lib/client";
 import { AppError, type Entry } from "@/lib/domain/library";
 import type { Profile } from "@/lib/domain/profile";
@@ -44,7 +46,8 @@ const initial: State = {
   source: null,
 };
 const endpoint = "/api/library/sync";
-const group = (a: Action) => (a.kind === "note" ? "n:" + a.noteId : "e:" + a.entryId);
+const group = (a: Action) =>
+  a.kind === "reading" ? "b:" + a.entryId : a.kind === "note" ? "n:" + a.noteId : "e:" + a.entryId;
 
 // The confirmed snapshot and the local outbox stay separate. Network requests
 // run one at a time, while local edits can still commit during a slow request.
@@ -115,7 +118,8 @@ export class ShelfEngine {
     if (this.db && scope) void clearSnapshot(this.db, scope).catch(() => {});
     bindSession();
     if (status === 412) location.reload();
-    else location.replace(status === 403 ? "/login?denied=1" : "/login" + (scope ? "?expired=1" : ""));
+    else
+      location.replace(status === 403 ? "/login?denied=1" : "/login" + (scope ? "?expired=1" : ""));
   };
   rotated() {
     if (!this.base || !marker()) return;
@@ -188,7 +192,12 @@ export class ShelfEngine {
     window.addEventListener("offline", offline);
     window.addEventListener("journal-profile", profile);
     const interval = window.setInterval(() => {
-      if (this.valid() && !document.hidden && navigator.onLine && Date.now() - this.lastCheck >= 45000)
+      if (
+        this.valid() &&
+        !document.hidden &&
+        navigator.onLine &&
+        Date.now() - this.lastCheck >= 45000
+      )
         void this.sync();
     }, 15000);
     void this.initialize(generation);
@@ -221,7 +230,8 @@ export class ShelfEngine {
       if (scope) {
         const local = await loadCache(db, scope);
         if (!this.active || generation !== this.generation) return;
-        if (local && marker() === scope) this.show(local.snapshot, local.pending, { source: "cache" });
+        if (local && marker() === scope)
+          this.show(local.snapshot, local.pending, { source: "cache" });
       }
     } catch {
       this.db?.close();
@@ -278,14 +288,26 @@ export class ShelfEngine {
       () => this.refresh(),
     );
   }
-  enqueue = (input: Action) =>
+  enqueue = async (input: Exclude<Action, BookAction>) => {
+    const result = await this.queue(input);
+    if (!("entry" in result)) throw new AppError(422, "操作类型不匹配");
+    return result;
+  };
+  enqueueReading = async (input: BookAction) => {
+    await this.queue(input);
+  };
+  private queue = (input: Action) =>
     this.atomic(async () => {
       if (!this.valid() || !this.base || !this.state.data) throw new AppError(401, "请先登录");
       const action = cleanAction(input);
       if (action.kind === "undo" && input.kind === "undo") action.before = input.before;
       if (this.state.pending.some((p) => p.failure && group(p.action) === group(action)))
         throw new AppError(409, "请先处理此记录的同步冲突");
-      const result = predict(this.state.data.shelf, action);
+      const base = this.state.data.shelf;
+      const result =
+        action.kind === "reading"
+          ? { shelf: { ...base, organizer: updateReading(base.organizer, action) } }
+          : predict(base, action);
       if (!this.db || this.state.volatile) {
         if (!navigator.onLine) throw new AppError(503, "当前浏览器无法保存离线修改，请联网后重试");
         if (this.state.busy || this.state.pending.length)
@@ -423,9 +445,10 @@ export class ShelfEngine {
       if (!initialRead && !this.requestRead && !action) return;
       initialRead = false;
       // v1.2 clients could advance the cursor without retaining the organizer.
-      const cursor = this.requestFull || this.base?.shelf.organizer === undefined
-        ? null
-        : this.base.shelf.cursor;
+      const cursor =
+        this.requestFull || this.base?.shelf.organizer === undefined
+          ? null
+          : this.base.shelf.cursor;
       const version = this.revision;
       const before = this.confirmations;
       this.requestFull = this.requestRead = false;
@@ -433,16 +456,21 @@ export class ShelfEngine {
       try {
         reply = await this.send(cursor, action);
       } catch (e) {
-        if (!action || !(e instanceof AppError) || ![400, 404, 409, 422].includes(e.status)) throw e;
+        if (!action || !(e instanceof AppError) || ![400, 404, 409, 422].includes(e.status))
+          throw e;
         await this.atomic(async () => {
           if (!this.base || !this.valid()) return;
           const ids = new Set(
-            this.state.pending.filter((p) => group(p.action) === group(action)).map((p) => p.action.id),
+            this.state.pending
+              .filter((p) => group(p.action) === group(action))
+              .map((p) => p.action.id),
           );
           if (this.db) await resolvePending(this.db, this.base.owner.uid, ids, e.message);
           this.show(
             this.base,
-            this.state.pending.map((p) => (ids.has(p.action.id) ? { ...p, failure: e.message } : p)),
+            this.state.pending.map((p) =>
+              ids.has(p.action.id) ? { ...p, failure: e.message } : p,
+            ),
           );
           this.channel?.postMessage("data");
         });

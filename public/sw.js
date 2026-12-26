@@ -1,7 +1,7 @@
 // Only public shells, build assets, named illustrations and approved covers
 // may use Cache Storage. Private data lives in IndexedDB.
 const prefix = "bangumi-journal-shell-";
-const version = "1.3.1";
+const version = "1.4.0";
 const cacheName = prefix + version;
 const covers = "bangumi-journal-covers-v1";
 const fallback = "/offline.html";
@@ -11,6 +11,17 @@ const banners = new Set([
   "/art/coastal-train.webp",
   "/art/starlit-lake.webp",
   "/art/ginkgo-avenue.webp",
+  "/art/room.webp",
+  "/art/manga-green.webp",
+  "/art/novel-green.webp",
+  "/art/manga-red.webp",
+  "/art/novel-red.webp",
+  "/art/manga-blue.webp",
+  "/art/novel-blue.webp",
+  "/art/manga-purple.webp",
+  "/art/novel-purple.webp",
+  "/art/manga-yellow.webp",
+  "/art/novel-yellow.webp",
 ]);
 const pages = new Set([
   "/library",
@@ -149,7 +160,10 @@ async function banner(path, preload = false) {
 
 let warming;
 function warmBanners() {
-  warming ??= Promise.allSettled([...banners].map((path) => banner(path, true))).finally(() => {
+  // Prioritize the landing scene and avoid saturating slow mobile connections.
+  const pending=["/art/room.webp",...[...banners].filter(path=>path!=="/art/room.webp")];
+  const load=async()=>{for(let path; (path=pending.shift());)await banner(path,true).catch(()=>{});};
+  warming ??= Promise.allSettled([load(),load(),load()]).finally(() => {
     warming = undefined;
   });
   return warming;

@@ -1,3 +1,5 @@
+import { formatLabels, readingLabels } from "./reading-stats.ts";
+import { parseOrganizer } from "./organizer.ts";
 import { strToU8, zipSync } from "fflate";
 import { fieldsFor, backupTables, type BackupRow, type Tables } from "./backup.ts";
 import { watchLabels } from "./library.ts";
@@ -74,6 +76,72 @@ export function fullCsvZip(tables: Tables) {
       csv(
         columns,
         tables[table].map((r) => values(r, columns)),
+      ),
+    );
+  }
+  const raw = tables.user_settings[0]?.organizer;
+  const books = raw ? parseOrganizer(raw).books : undefined;
+  if (books?.length) {
+    files["reading.csv"] = strToU8(
+      csv(
+        [
+          "书籍ID",
+          "类型",
+          "书名",
+          "原名",
+          "作者",
+          "绘者",
+          "分类",
+          "状态",
+          "卷",
+          "章/话",
+          "总卷数",
+          "总章/话",
+          "最新章节",
+          "已读字数",
+          "分钟",
+          "评分",
+          "标签",
+          "短评",
+          "链接",
+          "关联动画ID",
+        ],
+        books.map((b) => [
+          b.id,
+          b.kind === "novel" ? "小说" : "漫画",
+          b.title,
+          b.original,
+          b.author,
+          b.artist,
+          formatLabels[b.format],
+          readingLabels[b.status],
+          b.volume,
+          b.chapter,
+          b.totalVolumes,
+          b.totalChapters,
+          b.latestChapter,
+          b.words,
+          b.minutes,
+          b.rating,
+          b.tags.join("、"),
+          b.review,
+          b.url,
+          b.animeId,
+        ]),
+      ),
+    );
+    files["reading-notes.csv"] = strToU8(
+      csv(
+        ["书籍ID", "日期", "位置", "笔记"],
+        books.flatMap((b) => b.notes.map((n) => [b.id, n.day, n.location, n.body])),
+      ),
+    );
+    files["reading-days.csv"] = strToU8(
+      csv(
+        ["书籍ID", "日期", "章/话", "卷", "分钟", "字数"],
+        books.flatMap((b) =>
+          b.events.map((e) => [b.id, e.day, e.chapters, e.volumes, e.minutes, e.words]),
+        ),
       ),
     );
   }

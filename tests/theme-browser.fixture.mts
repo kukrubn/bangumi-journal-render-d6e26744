@@ -120,13 +120,37 @@ export async function checkThemes(page: Page) {
     await desktop.close();
   }
 
-  await page.waitForFunction(
-    async (paths) =>
-      !!navigator.serviceWorker.controller &&
-      (await Promise.all(paths.map((path) => caches.match(path)))).every((r) => r?.ok),
-    themes.map(([, , path]) => path),
-    { timeout: 20000 },
-  );
+  const paths = themes
+    .map(([, , path]) => path as string)
+    .concat([
+      "/art/room.webp",
+      "/art/manga-green.webp",
+      "/art/novel-green.webp",
+      "/art/manga-red.webp",
+      "/art/novel-red.webp",
+      "/art/manga-blue.webp",
+      "/art/novel-blue.webp",
+      "/art/manga-purple.webp",
+      "/art/novel-purple.webp",
+      "/art/manga-yellow.webp",
+      "/art/novel-yellow.webp",
+    ]);
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    const ready = await page.evaluate(async (urls) => {
+      if (!navigator.serviceWorker.controller) return false;
+      const images = await Promise.all(
+        urls.map(async (url) => {
+          const response = await caches.match(url);
+          return response?.ok && (await response.arrayBuffer()).byteLength > 0;
+        }),
+      );
+      return images.every(Boolean);
+    }, paths);
+    if (ready) break;
+    assert(Date.now() < deadline, "Offline art cache did not finish");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
   await page.setViewportSize({ width: 320, height: 740 });
   await page.context().setOffline(true);
   try {

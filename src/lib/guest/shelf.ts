@@ -50,6 +50,10 @@ export function saveOrganizer(state: GuestState, p: Record<string, unknown>) {
   if (current) {
     if (p.version === null) throw new AppError(409, "另一窗口已修改设置，请刷新后重试");
     verifyVersion(current.version, p.version);
+    if (!organizer.books && current.organizer?.books) {
+      organizer.books = current.organizer.books;
+      parseOrganizer(organizer);
+    }
     current.organizer = organizer;
     changed(current);
   } else {

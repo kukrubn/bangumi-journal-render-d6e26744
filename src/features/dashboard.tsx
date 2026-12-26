@@ -1,4 +1,5 @@
 "use client";
+import { ReadingStats } from "./reading-stats";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 const RatingChart = lazy(() =>
   import("./rating-chart").catch(() => ({
@@ -55,6 +56,8 @@ export function Dashboard({ initial, live = false }: { initial: DashboardData; l
       <header className="dashboard-head">
         <h1>统计看板</h1>
       </header>
+      <ReadingStats books={data.books??[]} events={data.events??[]} animeCount={data.stats.count} />
+      <h2 className="text-lg font-bold">番剧统计</h2>
       {warning && (
         <div className="warn-line" role="alert">
           {warning}

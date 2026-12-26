@@ -52,6 +52,8 @@ function dashboard(state: GuestState, method: string, p: Record<string, unknown>
   if (method === "GET")
     return {
       stats: summarize(state.tables.library_entries),
+      books: settings?.organizer?.books ?? [],
+      events: state.tables.watch_events,
       ranking: rankDurations(state.tables.library_entries, indexEpisodes(state)),
       minutes: settings?.minutes_per_episode ?? 24,
       version: settings?.version ?? null,

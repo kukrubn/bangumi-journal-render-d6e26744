@@ -150,6 +150,7 @@ export function BackupPanel({ onRestored, exportLocal }: { onRestored?: () => vo
         <ArchiveRestore size={21} />
         备份与恢复
       </h2>
+      <p>完整 JSON 含书架和笔记。选择全部 CSV 可单独查看阅读进度、笔记和每日记录。</p>
       <div className="backup-downloads">
         {([
           ["json", "完整 JSON", FileJson], ["csv", "片单 CSV", FileSpreadsheet],
@@ -221,6 +222,11 @@ export function BackupPanel({ onRestored, exportLocal }: { onRestored?: () => vo
                 />
                 全部采用备份
               </label>
+              {counts.conflicts.some(
+                (c) => c.table === "user_settings" && c.fields.includes("organizer"),
+              ) && (
+                <p className="warn-line">选择备份中的个人设置会整组替换系列、通知和备份中包含的书架。请先另存当前 JSON。</p>
+              )}
               <div className="backup-conflicts">
                 {counts.conflicts.map((c) => (
                   <label key={c.key}>

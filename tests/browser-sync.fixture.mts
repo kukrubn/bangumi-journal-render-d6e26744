@@ -65,13 +65,19 @@ export async function checkBrowserSync(
     });
     browser = await chromium.launch({ executablePath, headless: true });
     const errors: Error[] = [];
-    const open = async (width: number, blockWorker = false) => {
+    const open = async (width: number, blockWorker = false, home = "anime") => {
       const p = await browser!.newPage({
         viewport: { width, height: 844 },
         timezoneId: "Asia/Shanghai",
         serviceWorkers: blockWorker ? "block" : "allow",
       });
       p.setDefaultTimeout(10000);
+      if (home === "anime")
+        await p.context().addInitScript(() => {
+          if (!localStorage.getItem("journal-start"))
+            localStorage.setItem("journal-start", "anime");
+          localStorage.setItem("journal-motion", "off");
+        });
       p.on("pageerror", (e) => errors.push(e));
       await p.route("**/*", (r) =>
         new URL(r.request().url()).origin === url ? r.continue() : r.abort(),
@@ -79,7 +85,10 @@ export async function checkBrowserSync(
       return p;
     };
     const api = async (page: Page, path: string, data?: object) => {
-      const r = await page.request.fetch(url + "/api/" + path, { method: data ? "POST" : "GET", data });
+      const r = await page.request.fetch(url + "/api/" + path, {
+        method: data ? "POST" : "GET",
+        data,
+      });
       assert.equal(r.status(), 200, path + " returned " + r.status());
       return r.json();
     };
@@ -90,7 +99,10 @@ export async function checkBrowserSync(
     const admin = await open(1280),
       mobile = await open(390),
       desktop = await open(1280);
-    const member = { email: "journal-mobile@example.test", password: randomBytes(24).toString("hex") };
+    const member = {
+      email: "journal-mobile@example.test",
+      password: randomBytes(24).toString("hex"),
+    };
     await api(admin, "auth/login", { email, password });
     const { token } = await api(admin, "invites", {});
     await api(mobile, "auth/register", { ...member, token });
@@ -137,9 +149,12 @@ export async function checkBrowserSync(
     assert.equal((await writePrefs(admin, null)).status(), 412);
     assert.equal((await writePrefs(desktop, null)).status(), 200);
     assert.equal((await writePrefs(mobile, null)).status(), 409);
-    assert.equal((await api(admin, "library/sync")).delta.organizer?.series?.some(
-      (g: { name: string }) => g.name === "晴日系列",
-    ) ?? false, false);
+    assert.equal(
+      (await api(admin, "library/sync")).delta.organizer?.series?.some(
+        (g: { name: string }) => g.name === "晴日系列",
+      ) ?? false,
+      false,
+    );
     await mobile.locator(".bottom-nav a:visible[href='/settings']").click();
     await click(mobile, "立即同步");
     await see(mobile, "已同步");
@@ -207,7 +222,9 @@ export async function checkBrowserSync(
       await api(desktop, "library/" + id + "/progress", { requestId: randomUUID() });
     await mobile.context().setOffline(false);
     await see(mobile, "同步冲突");
-    await mobile.waitForFunction(() => document.querySelector(".progress-info b")?.textContent === "4");
+    await mobile.waitForFunction(
+      () => document.querySelector(".progress-info b")?.textContent === "4",
+    );
     mobile.once("dialog", (d) => void d.accept());
     await click(mobile, "保留云端记录");
     await see(mobile, "已同步");
@@ -222,6 +239,8 @@ export async function checkBrowserSync(
     const final = (await api(desktop, "library")).entries[0];
     assert.equal(final.watch_status, "completed");
     assert.equal(final.personal_rating, 9);
+    const { checkReadingSync } = await import("./reading-sync.fixture.mts");
+    await checkReadingSync(desktop, mobile, admin);
     await mobile.locator(".bottom-nav a:visible[href='/settings']").click();
     await click(mobile, "检查应用更新");
     await see(mobile, "当前已是最新版本");
@@ -258,7 +277,8 @@ export async function checkBrowserSync(
     await see(desktop, "已同步");
     await desktop.route("**/api/library/sync*", async (route) => {
       const response = await route.fetch();
-      if (route.request().method() === "GET") await new Promise((resolve) => setTimeout(resolve, 450));
+      if (route.request().method() === "GET")
+        await new Promise((resolve) => setTimeout(resolve, 450));
       await route.fulfill({ response });
     });
     const editor = desktop.getByRole("dialog");
@@ -285,6 +305,15 @@ export async function checkBrowserSync(
     await see(desktop, "已删除番剧");
     await see(desktop, "已同步");
     assert.equal((await api(desktop, "library")).entries.length, 1);
+    const { checkReading } = await import("./reading-browser.fixture.mts");
+    const room = await open(390, false, "room");
+    await room.goto(url + "/guest");
+    await checkReading(room);
+    await room.close();
+    const { checkRoom } = await import("./room-browser.fixture.mts");
+    const space = await open(390, true, "room");
+    await checkRoom(space, url);
+    await space.close();
     const { checkThemes } = await import("./theme-browser.fixture.mts");
     const themes = await open(390);
     await themes.goto(url + "/guest");

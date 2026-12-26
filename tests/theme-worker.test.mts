@@ -4,9 +4,23 @@ import test from "node:test";
 import vm from "node:vm";
 
 const origin = "https://journal.test";
-const themes = ["cherry-street", "coastal-train", "starlit-lake", "ginkgo-avenue"].map(
-  (name) => "/art/" + name + ".webp",
-);
+const themes = [
+  "room",
+  "cherry-street",
+  "coastal-train",
+  "starlit-lake",
+  "ginkgo-avenue",
+  "manga-green",
+  "novel-green",
+  "manga-red",
+  "novel-red",
+  "manga-blue",
+  "novel-blue",
+  "manga-purple",
+  "novel-purple",
+  "manga-yellow",
+  "novel-yellow",
+].map((name) => "/art/" + name + ".webp");
 const worker = await readFile(new URL("../public/sw.js", import.meta.url), "utf8");
 
 function fixture() {
@@ -73,14 +87,14 @@ test("主题插画在接管后匿名预取，断网切换命中缓存，URL 白�
   await visit("https://other.test/library");
   assert.equal(requests.length, 0);
   await Promise.all([visit("/library"), visit("/guest/settings")]);
-  assert.deepEqual(requests, themes);
-  assert.equal(saved.size, 5);
+  assert.deepEqual(requests.slice().sort(), [...themes].sort());
+  assert.equal(saved.size, themes.length + 1);
   for (const path of themes) {
     failures.set(path, "offline");
     assert.equal(await (await request(path))?.text(), path);
   }
   await visit("/guest");
-  assert.deepEqual(requests, themes);
+  assert.deepEqual(requests.slice().sort(), [...themes].sort());
   for (const path of [
     "/art/unknown.webp",
     "/api/library",
@@ -93,7 +107,9 @@ test("主题插画在接管后匿名预取，断网切换命中缓存，URL 白�
 
 test("主题图缺失、离线或响应不安全时使用原图，恢复联网后只补齐缺失文件", async () => {
   const { failures, saved, requests, visit, request } = fixture();
-  for (const [i, error] of ["missing", "offline", "html", "private"].entries())
+  for (const [i, error] of themes
+    .map((_, i) => ["missing", "offline", "html", "private"][i % 4])
+    .entries())
     failures.set(themes[i], error);
   await visit();
   for (const path of themes) assert.equal(await (await request(path))?.text(), "station");
@@ -102,6 +118,6 @@ test("主题图缺失、离线或响应不安全时使用原图，恢复联网�
   assert.equal(await (await request(themes[0]))?.text(), themes[0]);
   requests.length = 0;
   await visit("/guest");
-  assert.deepEqual(requests, themes.slice(1));
-  assert.equal(saved.size, 5);
+  assert.deepEqual(requests.slice().sort(), themes.slice(1).sort());
+  assert.equal(saved.size, themes.length + 1);
 });
